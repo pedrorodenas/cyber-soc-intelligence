@@ -91,7 +91,7 @@ function renderBreaches(){
 function renderIncibe(){
  const feed=$('incibe-feed'),items=state.incibe.slice(0,15);
  $('incibe-tag').textContent=items.length+' ALERTAS';
- feed.innerHTML=items.map(a=>{const title=a.title||'Aviso de seguridad';const url=/^https?:\\/\\//i.test(a.link||'')?a.link:'https://www.incibe.es/incibe-cert/alerta-temprana/avisos';return `<div class="item"><a class="item-title" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(title)}</a><div class="meta"><span>${esc(a.date||'Fecha no disponible')}</span><span>INCIBE-CERT</span></div><div class="source-desc">${esc((a.description||'').replace(/<[^>]*>/g,' ').replace(/\\s+/g,' ').slice(0,240))}</div></div>`}).join('')||'<div class="empty">El RSS no ha devuelto alertas o la fuente no está disponible.</div>';
+ feed.innerHTML=items.map(a=>{const title=a.title||'Aviso de seguridad';const url=/^https?:\/\//i.test(a.link||'')?a.link:'https://www.incibe.es/incibe-cert/alerta-temprana/avisos';return `<div class="item"><a class="item-title" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(title)}</a><div class="meta"><span>${esc(a.date||'Fecha no disponible')}</span><span>INCIBE-CERT</span></div><div class="source-desc">${esc((a.description||'').replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').slice(0,240))}</div></div>`}).join('')||'<div class="empty">El RSS no ha devuelto alertas o la fuente no está disponible.</div>';
 }
 async function loadIncibe(){
  const r=await fetch('./data/incibe.json?ts='+Date.now(),{cache:'no-store'});if(!r.ok)throw Error('INCIBE-CERT RSS: HTTP '+r.status);
