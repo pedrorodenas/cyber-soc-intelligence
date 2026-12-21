@@ -123,6 +123,56 @@ jobs:
               else:
                   path.write_text(json.dumps({"_error": "RSS temporalmente no disponible; no hay copia previa."}), encoding="utf-8")
 
+          # CCN-CERT publica sus alertas mediante RSS.
+          path = pathlib.Path("data/ccn.json")
+          success = False
+          for attempt in range(4):
+              try:
+                  req = urllib.request.Request("https://www.ccn-cert.cni.es/es/seguridad-al-dia/alertas-ccn-cert.feed?type=rss", headers={
+                      "User-Agent": "Mozilla/5.0 (compatible; CyberSOCIntelligence/1.0; +https://github.com/pedrorodenas/cyber-soc-intelligence)",
+                      "Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml"
+                  })
+                  with urllib.request.urlopen(req, timeout=60) as response:
+                      root = ET.fromstring(response.read())
+                  items = []
+                  for node in root.findall(".//item"):
+                      def field(name):
+                          el = node.find(name)
+                          return (el.text or "").strip() if el is not None else ""
+                      desc = field("description")
+                      if not desc:
+                          enc = node.find("{http://purl.org/rss/1.0/modules/content/}encoded")
+                          desc = (enc.text or "").strip() if enc is not None else ""
+                      items.append({"title": field("title"), "link": field("link"), "description": desc, "date": field("pubDate")})
+                  if not items:
+                      ns = {"a": "http://www.w3.org/2005/Atom"}
+                      for node in root.findall(".//a:entry", ns):
+                          title = node.find("a:title", ns)
+                          link = node.find("a:link[@rel='alternate']", ns) or node.find("a:link", ns)
+                          summary = node.find("a:summary", ns) or node.find("a:content", ns)
+                          updated = node.find("a:updated", ns) or node.find("a:published", ns)
+                          items.append({"title": title.text.strip() if title is not None and title.text else "", "link": link.attrib.get("href", "") if link is not None else "", "description": summary.text.strip() if summary is not None and summary.text else "", "date": updated.text.strip() if updated is not None and updated.text else ""})
+                  payload = {"items": items, "updated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+                  path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+                  print(f"ccn.json: OK ({len(items)} alertas)")
+                  success = True
+                  break
+              except urllib.error.HTTPError as exc:
+                  print(f"CCN-CERT RSS: HTTP {exc.code}, intento {attempt + 1}/4")
+                  if exc.code != 429 and exc.code < 500:
+                      break
+                  if attempt < 3:
+                      time.sleep(30 * (2 ** attempt))
+              except Exception as exc:
+                  print(f"CCN-CERT RSS: {exc}, intento {attempt + 1}/4")
+                  if attempt < 3:
+                      time.sleep(15 * (2 ** attempt))
+          if not success:
+              if path.exists() and path.stat().st_size:
+                  print("ccn.json: se conserva la última copia válida")
+              else:
+                  path.write_text(json.dumps({"_error": "RSS temporalmente no disponible; no hay copia previa."}), encoding="utf-8")
+
           # brechas.es publica un RSS con avisos recientes. Se transforma a JSON
           # para que GitHub Pages lo sirva desde el mismo dominio y evitar CORS.
           import xml.etree.ElementTree as ET
@@ -190,7 +240,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/kev.json data/gdelt.json data/brechas.json data/incibe.json
+          git add data/kev.json data/gdelt.json data/brechas.json data/incibe.json data/ccn.json
           if ! git diff --cached --quiet; then
             git commit -m "Update OSINT feed snapshots [skip ci]"
             git push
