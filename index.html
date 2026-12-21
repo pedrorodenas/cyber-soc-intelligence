@@ -29,7 +29,7 @@ button,select{font:inherit}.shell{max-width:1600px;margin:auto;padding:22px}.top
 <div class="filters">
  <label>Periodo <select id="period" class="select"><option value="7">Últimos 7 días</option><option value="15">Últimos 15 días</option><option value="30">Últimos 30 días</option><option value="60">Últimos 60 días</option><option value="90">Últimos 90 días</option><option value="180">Último semestre</option><option value="365">Último año</option></select></label>
  <label>Noticias <select id="category" class="select"><option value="all">Todas las categorías</option><option value="ransomware">Ransomware</option><option value="breach">Brechas de datos</option><option value="phishing">Phishing y fraude</option><option value="malware">Malware</option><option value="attack">Ciberataques</option></select></label>
- <span class="sub" id="updated">Esperando primera actualización…</span>
+ <span class="sub">Histórico disponible según cada fuente · GDELT: hasta 250 noticias por snapshot · NVD: hasta 2.000 CVE por consulta</span><span class="sub" id="updated">Esperando primera actualización…</span>
 </div>
 <section class="kpis">
  <div class="card kpi" style="--glow:#ff647c;--accent:#ff647c"><span class="k-icon">⚠</span><div class="k-label">Vulnerabilidades explotadas (KEV)</div><div class="k-value" id="kev-count">—</div><div class="k-note">Vulnerabilidades añadidas al catálogo en el periodo</div></div>
@@ -111,7 +111,7 @@ async function loadBreaches(){
 function renderCves(){const feed=$('cve-feed');feed.innerHTML=state.cves.slice(0,12).map(v=>{const c=v.cvss,sev=v.severity||'N/D';return `<div class="item"><a class="item-title" href="https://nvd.nist.gov/vuln/detail/${encodeURIComponent(v.id)}" target="_blank" rel="noopener noreferrer">${esc(v.id)} · ${esc(sev)}${c!==null?' · '+c.toFixed(1):''}</a><div class="meta"><span>${esc(v.published||'')}</span><span>${esc((v.description||'').slice(0,150))}${(v.description||'').length>150?'…':''}</span></div></div>`}).join('')||'<div class="empty">NVD no ha devuelto CVE en este periodo o la consulta ha fallado.</div>'}
 function makeChart(id,type,data,options={}){if(state.charts[id])state.charts[id].destroy();state.charts[id]=new Chart($(id),{type,data,options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{color:'#a9bdd3',font:{family:'Manrope',size:10},boxWidth:9}}},scales:type==='doughnut'?{}:{x:{ticks:{color:'#8fa5bd',font:{size:9}},grid:{color:'#1b2b40'}},y:{beginAtZero:true,ticks:{color:'#8fa5bd',precision:0,font:{size:9}},grid:{color:'#1b2b40'}}},...options}})}
 function renderCharts(){
- const days=selectedDays(),start=since(days);const counts={};for(let i=0;i<days;i++){const d=new Date(start.getTime()+i*86400000);counts[d.toISOString().slice(0,10)]=0}
+ const days=selectedDays(),start=since(days),day=new Date(start);day.setHours(0,0,0,0);const today=new Date();today.setHours(0,0,0,0);const counts={};for(const d=new Date(day);d<=today;d.setDate(d.getDate()+1))counts[d.toISOString().slice(0,10)]=0
  state.news.forEach(n=>{const d=n.date?.slice(0,10);if(d&&counts[d]!==undefined)counts[d]++});
  makeChart('trendChart','line',{labels:Object.keys(counts).map(x=>x.slice(5)),datasets:[{label:'Publicaciones',data:Object.values(counts),borderColor:'#47d7e8',backgroundColor:'#47d7e822',fill:true,tension:.35,pointRadius:2}]},{plugins:{legend:{display:false}}});
  const sev={CRITICAL:0,HIGH:0,MEDIUM:0,LOW:0,UNKNOWN:0};state.cves.forEach(v=>sev[v.severity]===undefined?sev.UNKNOWN++:sev[v.severity]++);
