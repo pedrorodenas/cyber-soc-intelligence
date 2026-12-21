@@ -161,7 +161,11 @@ jobs:
           path = pathlib.Path("data/ccn.json")
           page_url = "https://www.ccn-cert.cni.es/es/seguridad-al-dia/alertas-ccn-cert.html"
           feed_urls = [
+              # El feed de Alertas lleva semanas sin actualizarse; Avisos sigue publicando.
+              "https://www.ccn-cert.cni.es/es/seguridad-al-dia/avisos-ccn-cert.feed?type=rss",
+              "https://www.ccn-cert.cni.es/es/seguridad-al-dia/actualidad-ccn.feed?type=rss",
               "https://www.ccn-cert.cni.es/es/seguridad-al-dia/alertas-ccn-cert.feed?type=rss",
+              "https://ccn-cert.cni.es/es/seguridad-al-dia/avisos-ccn-cert.feed?type=rss",
               "https://ccn-cert.cni.es/es/seguridad-al-dia/alertas-ccn-cert.feed?type=rss"
           ]
           sources = [
