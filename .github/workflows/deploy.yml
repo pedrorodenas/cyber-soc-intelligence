@@ -189,20 +189,28 @@ jobs:
                   raise ValueError("El RSS oficial respondió, pero no contiene avisos reconocibles")
 
               from email.utils import parsedate_to_datetime
-              def sort_date(item):
+              from datetime import datetime, timezone
+              def parsed_date(value):
                   try:
-                      return parsedate_to_datetime(item.get("date", "")).timestamp()
+                      return parsedate_to_datetime(value)
                   except Exception:
                       try:
-                          return __import__("datetime").datetime.fromisoformat(item.get("date", "").replace("Z", "+00:00")).timestamp()
+                          return datetime.fromisoformat(value.replace("Z", "+00:00"))
                       except Exception:
-                          return 0
+                          return None
+              def sort_date(item):
+                  parsed = parsed_date(item.get("date", ""))
+                  return parsed.timestamp() if parsed else 0
               entries.sort(key=sort_date, reverse=True)
               output = []
               for item in entries[:15]:
                   title = item["title"]
-                  description = " ".join((item.get("description") or "").replace("<![CDATA[", "").replace("]]>", "").split())
+                  import re, html
+                  description = html.unescape(re.sub(r"<[^>]+>", " ", (item.get("description") or "")))
+                  description = " ".join(description.replace("<![CDATA[", "").replace("]]>", "").split())
                   previous = old_items.get(item["link"], {})
+                  parsed = parsed_date(item.get("date", ""))
+                  date_iso = parsed.astimezone(timezone.utc).isoformat() if parsed else item.get("date", "")
                   severity_match = __import__("re").search(r"\b(critical|high|medium|low)\b", title, __import__("re").I)
                   severity = {"critical":"CRÍTICA","high":"ALTA","medium":"MEDIA","low":"BAJA"}.get(severity_match.group(1).lower(), "SIN CLASIFICAR") if severity_match else "SIN CLASIFICAR"
                   advisory_id = __import__("re").search(r"\b20\d{2}-\d{3}\b", title)
@@ -230,7 +238,7 @@ jobs:
                       "translation_status": translation_status,
                       "severity": severity,
                       "link": item["link"],
-                      "date": item["date"]
+                      "date": date_iso
                   })
               payload = {"items": output, "updated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "source": feed_url}
               path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
