@@ -133,13 +133,14 @@ jobs:
               def __init__(self):
                   super().__init__()
                   self.rows, self.row, self.cell, self.anchor = [], None, None, None
+                  self.links = []
               def handle_starttag(self, tag, attrs):
                   attrs = dict(attrs)
                   if tag == "tr":
                       self.row = []
                   elif tag in ("td", "th") and self.row is not None:
                       self.cell = {"text": [], "links": []}
-                  elif tag == "a" and self.cell is not None:
+                  elif tag == "a":
                       self.anchor = {"href": attrs.get("href", ""), "text": []}
               def handle_data(self, data):
                   if self.anchor is not None:
@@ -148,7 +149,10 @@ jobs:
                       self.cell["text"].append(data)
               def handle_endtag(self, tag):
                   if tag == "a" and self.anchor is not None:
-                      self.cell["links"].append({"href": self.anchor["href"], "text": " ".join(self.anchor["text"])})
+                      link = {"href": self.anchor["href"], "text": " ".join(" ".join(self.anchor["text"]).split())}
+                      self.links.append(link)
+                      if self.cell is not None:
+                          self.cell["links"].append(link)
                       self.anchor = None
                   elif tag in ("td", "th") and self.cell is not None:
                       self.cell["text"] = " ".join(" ".join(self.cell["text"]).split())
@@ -180,6 +184,7 @@ jobs:
           ]
           items = []
           last_error = "sin respuesta"
+          diagnostics = []
           for source_name, source_url in sources:
               try:
                   req = urllib.request.Request(source_url, headers={
@@ -188,6 +193,8 @@ jobs:
                   })
                   with urllib.request.urlopen(req, timeout=45) as response:
                       raw = response.read()
+                      content_type = response.headers.get("Content-Type", "")
+                  diagnostics.append({"source": source_name, "status": "HTTP OK", "content_type": content_type, "bytes": len(raw)})
                   if ".feed" in source_url or b"<rss" in raw[:500].lower() or b"<feed" in raw[:500].lower():
                       root = ET.fromstring(raw)
                       # Busca elementos por nombre local para admitir RSS con namespaces.
@@ -226,22 +233,31 @@ jobs:
                       page = raw.decode("utf-8", errors="replace")
                       parser = AlertTableParser()
                       parser.feed(page)
+                      # Primero intenta extraer las filas tabulares conocidas.
                       for row in parser.rows:
                           if len(row) < 2:
                               continue
                           title_cell, date_cell = row[0], row[1]
                           title, date = title_cell["text"], date_cell["text"]
-                          if not title or not date or title.lower() in ("título", "title"):
+                          if not title or title.lower() in ("título", "title"):
                               continue
                           href = next((x["href"] for x in title_cell["links"] if x["href"]), "")
-                          if href:
+                          if href and ("CCN-CERT AL" in title.upper() or "ALERTA" in title.upper()):
                               items.append({"title": title, "link": urljoin(page_url, href), "description": "Alerta publicada por CCN-CERT.", "date": date})
+                      # Fallback: algunas versiones del portal no usan una tabla.
+                      if not items:
+                          import re
+                          for link in parser.links:
+                              title, href = link["text"], link["href"]
+                              if title and href and re.search(r"CCN[- ]CERT\\s+AL\\s+\\d+", title, re.I):
+                                  items.append({"title": title, "link": urljoin(page_url, href), "description": "Alerta publicada por CCN-CERT.", "date": ""})
                   if items:
                       print(f"CCN-CERT: captura correcta mediante {source_name} ({len(items)} alertas)")
                       break
                   last_error = f"{source_name}: respuesta recibida, pero no se encontraron alertas"
               except Exception as exc:
                   last_error = f"{source_name}: {type(exc).__name__}: {exc}"
+                  diagnostics.append({"source": source_name, "error": last_error})
                   print("CCN-CERT " + last_error)
 
           if items:
@@ -265,7 +281,7 @@ jobs:
               if isinstance(old.get("items"), list) and old["items"]:
                   print("ccn.json: se conserva la última copia válida")
               else:
-                  path.write_text(json.dumps({"_error": "CCN-CERT no accesible desde GitHub Actions (" + last_error + ").", "items": []}), encoding="utf-8")
+                  path.write_text(json.dumps({"_error": "CCN-CERT no accesible desde GitHub Actions (" + last_error + ").", "items": [], "diagnostics": diagnostics}, ensure_ascii=False), encoding="utf-8")
                   print("ccn.json: ERROR - " + last_error)
 
           # brechas.es publica un RSS con avisos recientes. Se transforma a JSON
