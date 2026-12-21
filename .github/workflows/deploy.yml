@@ -169,10 +169,13 @@ jobs:
               "https://ccn-cert.cni.es/es/seguridad-al-dia/alertas-ccn-cert.feed?type=rss"
           ]
           sources = [
+              ("RSS avisos oficial", feed_urls[0]),
+              ("RSS actualidad oficial", feed_urls[1]),
+              ("RSS alertas oficial", feed_urls[2]),
+              ("RSS avisos sin www", feed_urls[3]),
+              ("RSS alertas sin www", feed_urls[4]),
               ("página oficial www", page_url),
               ("página oficial sin www", page_url.replace("www.ccn-cert.cni.es", "ccn-cert.cni.es")),
-              ("RSS oficial www", feed_urls[0]),
-              ("RSS oficial sin www", feed_urls[1]),
               ("proxy de lectura", "https://api.allorigins.win/raw?url=" + quote(page_url, safe=""))
           ]
           items = []
@@ -187,13 +190,28 @@ jobs:
                       raw = response.read()
                   if ".feed" in source_url or b"<rss" in raw[:500].lower() or b"<feed" in raw[:500].lower():
                       root = ET.fromstring(raw)
-                      for node in root.findall(".//item"):
-                          def rss_field(name):
-                              el = node.find(name)
-                              return (el.text or "").strip() if el is not None else ""
-                          title, link = rss_field("title"), rss_field("link")
+                      # Busca elementos por nombre local para admitir RSS con namespaces.
+                      def child_text(node, names):
+                          for child in list(node):
+                              local = child.tag.rsplit("}", 1)[-1].lower()
+                              if local in names and child.text:
+                                  return child.text.strip()
+                          return ""
+                      for node in root.iter():
+                          if node.tag.rsplit("}", 1)[-1].lower() != "item":
+                              continue
+                          title = child_text(node, {"title"})
+                          link = child_text(node, {"link"})
+                          if not link:
+                              link_node = next((x for x in list(node) if x.tag.rsplit("}", 1)[-1].lower() == "link"), None)
+                              link = link_node.attrib.get("href", "") if link_node is not None else ""
                           if title and link:
-                              items.append({"title": title, "link": link, "description": rss_field("description") or "Alerta publicada por CCN-CERT.", "date": rss_field("pubDate") or rss_field("date")})
+                              items.append({
+                                  "title": title,
+                                  "link": urljoin(source_url, link),
+                                  "description": child_text(node, {"description", "summary", "encoded"}) or "Contenido publicado por CCN-CERT.",
+                                  "date": child_text(node, {"pubdate", "date", "published", "updated"})
+                              })
                       if not items:
                           ns = {"a": "http://www.w3.org/2005/Atom"}
                           for node in root.findall(".//a:entry", ns):
