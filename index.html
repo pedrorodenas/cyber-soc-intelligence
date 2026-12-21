@@ -52,7 +52,7 @@ button,select{font:inherit}.shell{max-width:1600px;margin:auto;padding:22px}.top
  <div class="card panel"><div class="panel-head"><div><h2>Brechas de seguridad en España</h2><div class="sub">Registro público de brechas y exposición de datos personales · brechas.es</div></div><span class="tag" id="breach-tag">0 REGISTROS</span></div><div class="feed" id="breach-feed"><div class="empty">Cargando brechas…</div></div><div class="sub" style="margin-top:10px">Registro ciudadano; la cobertura no es necesariamente exhaustiva. Consulta la ficha original y sus fuentes antes de difundir un incidente.</div><a class="source-link" href="https://brechas.es/" target="_blank" rel="noopener noreferrer">Abrir brechas.es ↗</a></div>
  <div class="card panel"><div class="panel-head"><div><h2>Inteligencia especializada</h2><div class="sub">Fuente complementaria de vulnerabilidades e incidentes</div></div><span class="tag">OSINT</span></div><a class="source-link" href="https://cve-online.com/" target="_blank" rel="noopener noreferrer">CVE-online · Vulnerabilidades en tiempo real ↗</a><p class="source-desc">Agrega vulnerabilidades, probabilidad estimada de explotación (EPSS), información sobre parches, paquetes maliciosos, campañas de malware e incidentes en infraestructuras críticas.</p><p class="source-desc">Se incorpora como fuente de consulta externa. No se importan automáticamente sus registros para evitar duplicar CVE ya obtenidas desde NVD/CISA ni atribuirle una API que no está documentada públicamente.</p><a class="source-link" href="https://cve-online.com/creditos" target="_blank" rel="noopener noreferrer">Consultar fuentes y metodología ↗</a></div>
 </section>
-<footer class="footer"><span>Cyber SOC Intelligence · Kup Consultores · OSINT</span><span>Fuentes: CISA KEV · NVD/NIST · GDELT · brechas.es · CVE-online · OpenStreetMap</span></footer>
+<footer class="footer"><span>Cyber SOC Intelligence · Kup Consultores · OSINT</span><span>Fuentes: INCIBE-CERT · CCN-CERT · CISA KEV · NVD/NIST · ENISA · CERT-EU · GDELT · brechas.es · CVE-online · OpenStreetMap</span></footer>
 </div>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -67,7 +67,17 @@ function dateIso(d){return d.toISOString().replace(/\.\d{3}Z$/,'Z')}
 function since(days){return new Date(Date.now()-days*86400000)}
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function setSource(name,ok,detail=''){state.sourceStatus[name]={ok,detail};renderSources()}
-function renderSources(){ $('sources').innerHTML=Object.entries(state.sourceStatus).map(([n,s])=>`<div class="source-row"><span>${esc(n)}</span><span class="source-state ${s.ok?'ok':'err'}">${s.ok?'● DISPONIBLE':'● ERROR'} ${esc(s.detail)}</span></div>`).join('')}
+const referenceSources=[
+ ['INCIBE-CERT · alertas en España','https://www.incibe.es/incibe-cert/alerta-temprana/avisos'],
+ ['CCN-CERT · alertas y vulnerabilidades','https://www.ccn-cert.cni.es/es/seguridad-al-dia/alertas-ccn-cert.html'],
+ ['ENISA · informes y amenazas europeas','https://www.enisa.europa.eu/publications'],
+ ['CERT-EU · avisos e inteligencia de amenazas','https://cert.europa.eu/publications']
+];
+function renderSources(){
+ const live=Object.entries(state.sourceStatus).map(([n,s])=>`<div class="source-row"><span>${esc(n)}</span><span class="source-state ${s.ok?'ok':'err'}">${s.ok?'● DISPONIBLE':'● ERROR'} ${esc(s.detail)}</span></div>`).join('');
+ const refs=referenceSources.map(([n,u])=>`<div class="source-row"><a href="${u}" target="_blank" rel="noopener noreferrer" style="color:#8eddec;text-decoration:none">${esc(n)} ↗</a><span class="source-state">CONSULTA WEB</span></div>`).join('');
+ $('sources').innerHTML=live+refs;
+}
 function classify(t){t=(t||'').toLowerCase();if(/ransomware|ransom|extortion|locker/.test(t))return'ransomware';if(/breach|leak|expos|stolen data|data theft|compromis/.test(t))return'breach';if(/phishing|smishing|vishing|scam|fraud|credential/.test(t))return'phishing';if(/malware|trojan|botnet|spyware|wiper/.test(t))return'malware';return'attack'}
 function catName(c){return({ransomware:'Ransomware',breach:'Brechas',phishing:'Phishing / fraude',malware:'Malware',attack:'Ciberataques'})[c]||c}
 function roughSeverity(t){t=(t||'').toLowerCase();if(/critical|zero.?day|massive|millions|nation.?state|ransomware|exfiltrat|hospital|government|infrastructure/.test(t))return'CRÍTICA';if(/breach|leak|attack|hack|malware|phishing|expos/.test(t))return'ALTA';return'MEDIA'}
