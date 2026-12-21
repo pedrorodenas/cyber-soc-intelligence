@@ -86,7 +86,7 @@ function classify(t){t=(t||'').toLowerCase();if(/ransomware|ransom|extortion|loc
 function catName(c){return({ransomware:'Ransomware',breach:'Brechas',phishing:'Phishing / fraude',malware:'Malware',attack:'Ciberataques'})[c]||c}
 function roughSeverity(t){t=(t||'').toLowerCase();if(/critical|zero.?day|massive|millions|nation.?state|ransomware|exfiltrat|hospital|government|infrastructure/.test(t))return'CRÍTICA';if(/breach|leak|attack|hack|malware|phishing|expos/.test(t))return'ALTA';return'MEDIA'}
 function badge(s){return s==='CRÍTICA'?'critical':s==='ALTA'?'high':s==='MEDIA'?'medium':'low'}
-function renderNews(){const feed=$('news-feed');const f=$('category').value;const arr=state.news.filter(n=>f==='all'||classify(n.title)===f);$('news-count').textContent=state.news.length;$('news-tag').textContent=arr.length+' RESULTADOS';feed.innerHTML=arr.slice(0,35).map(n=>{const c=classify(n.title),sev=roughSeverity(n.title);return `<div class="item"><a class="item-title" href="${esc(n.url)}" target="_blank" rel="noopener noreferrer">${esc(n.title)}</a><div class="meta"><span>${esc(n.domain||'Fuente')}</span><span>${esc(n.dateLabel||'')}</span><span>${catName(c)}</span><span class="pill ${badge(sev)}">${sev} · ESTIMADA</span></div></div>`}).join('')||'<div class="empty">No hay noticias para este filtro o la fuente no ha devuelto resultados.</div>'}
+function renderNews(){const feed=$('news-feed');const f=$('category').value;const arr=state.news.filter(n=>f==='all'||classify(n.title)===f).sort((a,b)=>(dateValue(b.date)?.getTime()||0)-(dateValue(a.date)?.getTime()||0));$('news-count').textContent=state.news.length;$('news-tag').textContent=arr.length+' RESULTADOS';feed.innerHTML=arr.slice(0,35).map(n=>{const c=classify(n.title),sev=roughSeverity(n.title);return `<div class="item"><a class="item-title" href="${esc(n.url)}" target="_blank" rel="noopener noreferrer">${esc(n.title)}</a><div class="meta"><span>${esc(n.domain||'Fuente')}</span><span>${esc(n.dateLabel||'')}</span><span>${catName(c)}</span><span class="pill ${badge(sev)}">${sev} · ESTIMADA</span></div></div>`}).join('')||'<div class="empty">No hay noticias para este filtro o la fuente no ha devuelto resultados.</div>'}
 function breachSeverity(b){
  const raw=[b.severity,b.risk,b.description,b.title].filter(Boolean).join(' ').toLowerCase();
  const m=raw.match(/riesgo\s+(muy\s+alto|cr[ií]tico|alto|medio|moderado|bajo)/i);
@@ -160,7 +160,7 @@ async function loadBreaches(){
 }
 function renderCves(){
  const feed=$('cve-feed');
- feed.innerHTML=state.cves.slice(0,12).map(v=>{
+ feed.innerHTML=[...state.cves].sort((a,b)=>(dateValue(b.published)?.getTime()||0)-(dateValue(a.published)?.getTime()||0)).slice(0,12).map(v=>{
   const score=v.cvss,raw=(v.severity||'UNKNOWN').toUpperCase();
   const levels={CRITICAL:{label:'CRÍTICA',css:'critical'},HIGH:{label:'ALTA',css:'high'},MEDIUM:{label:'MEDIA',css:'medium'},LOW:{label:'BAJA',css:'low'},UNKNOWN:{label:'SIN CLASIFICAR',css:'unclassified'}};
   const severity=levels[raw]||levels.UNKNOWN;
