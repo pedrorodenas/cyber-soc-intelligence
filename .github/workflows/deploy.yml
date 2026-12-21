@@ -123,166 +123,124 @@ jobs:
               else:
                   path.write_text(json.dumps({"_error": "RSS temporalmente no disponible; no hay copia previa."}), encoding="utf-8")
 
-          # CCN-CERT puede bloquear algunas peticiones de GitHub Actions.
-          # Se prueban página y RSS oficiales, con y sin www, antes de declarar error.
-          from html.parser import HTMLParser
-          from urllib.parse import urljoin, quote
+          # CERT-EU publica Security Advisories mediante un RSS oficial.
+          # Se conserva la traducción previa para no repetir consultas al servicio de traducción.
           import xml.etree.ElementTree as ET
-
-          class AlertTableParser(HTMLParser):
-              def __init__(self):
-                  super().__init__()
-                  self.rows, self.row, self.cell, self.anchor = [], None, None, None
-                  self.links = []
-              def handle_starttag(self, tag, attrs):
-                  attrs = dict(attrs)
-                  if tag == "tr":
-                      self.row = []
-                  elif tag in ("td", "th") and self.row is not None:
-                      self.cell = {"text": [], "links": []}
-                  elif tag == "a":
-                      self.anchor = {"href": attrs.get("href", ""), "text": []}
-              def handle_data(self, data):
-                  if self.anchor is not None:
-                      self.anchor["text"].append(data)
-                  elif self.cell is not None:
-                      self.cell["text"].append(data)
-              def handle_endtag(self, tag):
-                  if tag == "a" and self.anchor is not None:
-                      link = {"href": self.anchor["href"], "text": " ".join(" ".join(self.anchor["text"]).split())}
-                      self.links.append(link)
-                      if self.cell is not None:
-                          self.cell["links"].append(link)
-                      self.anchor = None
-                  elif tag in ("td", "th") and self.cell is not None:
-                      self.cell["text"] = " ".join(" ".join(self.cell["text"]).split())
-                      self.row.append(self.cell)
-                      self.cell = None
-                  elif tag == "tr" and self.row is not None:
-                      self.rows.append(self.row)
-                      self.row = None
-
-          path = pathlib.Path("data/ccn.json")
-          page_url = "https://www.ccn-cert.cni.es/es/seguridad-al-dia/alertas-ccn-cert.html"
-          feed_urls = [
-              # El feed de Alertas lleva semanas sin actualizarse; Avisos sigue publicando.
-              "https://www.ccn-cert.cni.es/es/seguridad-al-dia/avisos-ccn-cert.feed?type=rss",
-              "https://www.ccn-cert.cni.es/es/seguridad-al-dia/actualidad-ccn.feed?type=rss",
-              "https://www.ccn-cert.cni.es/es/seguridad-al-dia/alertas-ccn-cert.feed?type=rss",
-              "https://ccn-cert.cni.es/es/seguridad-al-dia/avisos-ccn-cert.feed?type=rss",
-              "https://ccn-cert.cni.es/es/seguridad-al-dia/alertas-ccn-cert.feed?type=rss"
-          ]
-          sources = [
-              ("RSS avisos oficial", feed_urls[0]),
-              ("RSS actualidad oficial", feed_urls[1]),
-              ("RSS alertas oficial", feed_urls[2]),
-              ("RSS avisos sin www", feed_urls[3]),
-              ("RSS alertas sin www", feed_urls[4]),
-              ("página oficial www", page_url),
-              ("página oficial sin www", page_url.replace("www.ccn-cert.cni.es", "ccn-cert.cni.es")),
-              ("proxy de lectura", "https://api.allorigins.win/raw?url=" + quote(page_url, safe=""))
-          ]
-          items = []
-          last_error = "sin respuesta"
-          diagnostics = []
-          for source_name, source_url in sources:
+          from urllib.parse import quote
+          path = pathlib.Path("data/cert_eu.json")
+          feed_url = "https://cert.europa.eu/publications/security-advisories-rss"
+          page_url = "https://cert.europa.eu/publications/security-advisories/2026"
+          old_items = {}
+          if path.exists():
               try:
-                  req = urllib.request.Request(source_url, headers={
-                      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36",
-                      "Accept": "application/rss+xml, application/xml, text/xml, text/html,application/xhtml+xml,*/*"
-                  })
-                  with urllib.request.urlopen(req, timeout=45) as response:
-                      raw = response.read()
-                      content_type = response.headers.get("Content-Type", "")
-                  diagnostics.append({"source": source_name, "status": "HTTP OK", "content_type": content_type, "bytes": len(raw)})
-                  if ".feed" in source_url or b"<rss" in raw[:500].lower() or b"<feed" in raw[:500].lower():
-                      root = ET.fromstring(raw)
-                      # Busca elementos por nombre local para admitir RSS con namespaces.
-                      def child_text(node, names):
-                          for child in list(node):
-                              local = child.tag.rsplit("}", 1)[-1].lower()
-                              if local in names and child.text:
-                                  return child.text.strip()
-                          return ""
-                      for node in root.iter():
-                          if node.tag.rsplit("}", 1)[-1].lower() != "item":
-                              continue
-                          title = child_text(node, {"title"})
-                          link = child_text(node, {"link"})
-                          if not link:
-                              link_node = next((x for x in list(node) if x.tag.rsplit("}", 1)[-1].lower() == "link"), None)
-                              link = link_node.attrib.get("href", "") if link_node is not None else ""
-                          if title and link:
-                              items.append({
-                                  "title": title,
-                                  "link": urljoin(source_url, link),
-                                  "description": child_text(node, {"description", "summary", "encoded"}) or "Contenido publicado por CCN-CERT.",
-                                  "date": child_text(node, {"pubdate", "date", "published", "updated"})
-                              })
-                      if not items:
-                          ns = {"a": "http://www.w3.org/2005/Atom"}
-                          for node in root.findall(".//a:entry", ns):
-                              title = node.find("a:title", ns)
-                              link = node.find("a:link", ns)
-                              summary = node.find("a:summary", ns)
-                              updated = node.find("a:updated", ns)
-                              href = link.attrib.get("href", "") if link is not None else ""
-                              if title is not None and title.text and href:
-                                  items.append({"title": title.text.strip(), "link": urljoin(page_url, href), "description": summary.text.strip() if summary is not None and summary.text else "Alerta publicada por CCN-CERT.", "date": updated.text.strip() if updated is not None and updated.text else ""})
-                  else:
-                      page = raw.decode("utf-8", errors="replace")
-                      parser = AlertTableParser()
-                      parser.feed(page)
-                      # Primero intenta extraer las filas tabulares conocidas.
-                      for row in parser.rows:
-                          if len(row) < 2:
-                              continue
-                          title_cell, date_cell = row[0], row[1]
-                          title, date = title_cell["text"], date_cell["text"]
-                          if not title or title.lower() in ("título", "title"):
-                              continue
-                          href = next((x["href"] for x in title_cell["links"] if x["href"]), "")
-                          if href and ("CCN-CERT AL" in title.upper() or "ALERTA" in title.upper()):
-                              items.append({"title": title, "link": urljoin(page_url, href), "description": "Alerta publicada por CCN-CERT.", "date": date})
-                      # Fallback: algunas versiones del portal no usan una tabla.
-                      if not items:
-                          import re
-                          for link in parser.links:
-                              title, href = link["text"], link["href"]
-                              if title and href and re.search(r"CCN[- ]CERT\\s+AL\\s+\\d+", title, re.I):
-                                  items.append({"title": title, "link": urljoin(page_url, href), "description": "Alerta publicada por CCN-CERT.", "date": ""})
-                  if items:
-                      print(f"CCN-CERT: captura correcta mediante {source_name} ({len(items)} alertas)")
-                      break
-                  last_error = f"{source_name}: respuesta recibida, pero no se encontraron alertas"
-              except Exception as exc:
-                  last_error = f"{source_name}: {type(exc).__name__}: {exc}"
-                  diagnostics.append({"source": source_name, "error": last_error})
-                  print("CCN-CERT " + last_error)
+                  old_payload = json.loads(path.read_text(encoding="utf-8"))
+                  old_items = {x.get("link"): x for x in old_payload.get("items", []) if x.get("link")}
+              except Exception:
+                  old_items = {}
 
-          if items:
-              # Elimina duplicados por URL y conserva el orden de publicación.
-              unique, seen = [], set()
-              for item in items:
-                  key = item.get("link") or item.get("title")
-                  if key not in seen:
-                      seen.add(key)
-                      unique.append(item)
-              payload = {"items": unique, "updated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "source": page_url}
-              path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
-              print(f"ccn.json: OK ({len(unique)} alertas)")
-          else:
-              old = {}
-              if path.exists() and path.stat().st_size:
+          def local_name(tag):
+              return tag.rsplit("}", 1)[-1].lower()
+
+          def child_value(node, names):
+              for child in list(node):
+                  if local_name(child.tag) in names:
+                      if child.text and child.text.strip():
+                          return child.text.strip()
+                      href = child.attrib.get("href")
+                      if href:
+                          return href.strip()
+              return ""
+
+          def translate_to_spanish(text_value):
+              if not text_value:
+                  return ""
+              # MyMemory se usa solo para texto público de los avisos; si falla,
+              # se conserva el original y se marca la traducción como pendiente.
+              query = quote(text_value[:650])
+              url = "https://api.mymemory.translated.net/get?q=" + query + "&langpair=en|es"
+              req = urllib.request.Request(url, headers={"User-Agent": "CyberSOCIntelligence/1.0"})
+              with urllib.request.urlopen(req, timeout=20) as response:
+                  result = json.loads(response.read().decode("utf-8"))
+              translated = result.get("responseData", {}).get("translatedText", "")
+              if result.get("responseStatus") != 200 or not translated:
+                  raise ValueError("Servicio de traducción sin resultado válido")
+              return translated.strip()
+
+          try:
+              req = urllib.request.Request(feed_url, headers={
+                  "User-Agent": "Mozilla/5.0 (compatible; CyberSOCIntelligence/1.0; +https://github.com/pedrorodenas/cyber-soc-intelligence)",
+                  "Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml"
+              })
+              with urllib.request.urlopen(req, timeout=60) as response:
+                  root = ET.fromstring(response.read())
+              entries = []
+              for node in root.iter():
+                  if local_name(node.tag) not in ("item", "entry"):
+                      continue
+                  title = child_value(node, {"title"})
+                  link = child_value(node, {"link", "guid"})
+                  if link and not link.startswith("http"):
+                      link = "https://cert.europa.eu" + (link if link.startswith("/") else "/" + link)
+                  description = child_value(node, {"description", "summary", "encoded", "content"})
+                  date = child_value(node, {"pubdate", "published", "updated", "date"})
+                  if title and link:
+                      entries.append({"title": title, "link": link, "description": description, "date": date})
+              if not entries:
+                  raise ValueError("El RSS oficial respondió, pero no contiene avisos reconocibles")
+
+              from email.utils import parsedate_to_datetime
+              def sort_date(item):
                   try:
-                      old = json.loads(path.read_text(encoding="utf-8"))
+                      return parsedate_to_datetime(item.get("date", "")).timestamp()
                   except Exception:
-                      old = {}
-              if isinstance(old.get("items"), list) and old["items"]:
-                  print("ccn.json: se conserva la última copia válida")
+                      try:
+                          return __import__("datetime").datetime.fromisoformat(item.get("date", "").replace("Z", "+00:00")).timestamp()
+                      except Exception:
+                          return 0
+              entries.sort(key=sort_date, reverse=True)
+              output = []
+              for item in entries[:15]:
+                  title = item["title"]
+                  description = " ".join((item.get("description") or "").replace("<![CDATA[", "").replace("]]>", "").split())
+                  previous = old_items.get(item["link"], {})
+                  severity_match = __import__("re").search(r"\b(critical|high|medium|low)\b", title, __import__("re").I)
+                  severity = {"critical":"CRÍTICA","high":"ALTA","medium":"MEDIA","low":"BAJA"}.get(severity_match.group(1).lower(), "SIN CLASIFICAR") if severity_match else "SIN CLASIFICAR"
+                  advisory_id = __import__("re").search(r"\b20\d{2}-\d{3}\b", title)
+                  combined = title + "\n" + description[:280]
+                  if previous.get("title_es") and previous.get("description_es"):
+                      title_es, description_es = previous["title_es"], previous["description_es"]
+                      translation_status = previous.get("translation_status", "traducido")
+                  else:
+                      try:
+                          translated = translate_to_spanish(combined)
+                          parts = translated.split("\n", 1)
+                          title_es = parts[0].strip() or title
+                          description_es = parts[1].strip() if len(parts) > 1 else ""
+                          translation_status = "traducido"
+                      except Exception as exc:
+                          print("CERT-EU traducción pendiente para " + item["link"] + ": " + str(exc))
+                          title_es, description_es = title, description[:280]
+                          translation_status = "original"
+                  output.append({
+                      "id": advisory_id.group(0) if advisory_id else "",
+                      "title": title,
+                      "title_es": title_es,
+                      "description": description,
+                      "description_es": description_es,
+                      "translation_status": translation_status,
+                      "severity": severity,
+                      "link": item["link"],
+                      "date": item["date"]
+                  })
+              payload = {"items": output, "updated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "source": feed_url}
+              path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+              print(f"cert_eu.json: OK ({len(output)} avisos; {sum(1 for x in output if x['translation_status']=='traducido')} traducidos)")
+          except Exception as exc:
+              if path.exists() and path.stat().st_size:
+                  print("cert_eu.json: se conserva la última copia disponible; " + str(exc))
               else:
-                  path.write_text(json.dumps({"_error": "CCN-CERT no accesible desde GitHub Actions (" + last_error + ").", "items": [], "diagnostics": diagnostics}, ensure_ascii=False), encoding="utf-8")
-                  print("ccn.json: ERROR - " + last_error)
+                  path.write_text(json.dumps({"_error": "CERT-EU RSS: " + str(exc), "items": []}, ensure_ascii=False), encoding="utf-8")
+                  print("cert_eu.json: ERROR - " + str(exc))
 
           # brechas.es publica un RSS con avisos recientes. Se transforma a JSON
           # para que GitHub Pages lo sirva desde el mismo dominio y evitar CORS.
@@ -351,7 +309,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/kev.json data/gdelt.json data/brechas.json data/incibe.json data/ccn.json
+          git add data/kev.json data/gdelt.json data/brechas.json data/incibe.json data/cert_eu.json
           if ! git diff --cached --quiet; then
             git commit -m "Update OSINT feed snapshots [skip ci]"
             git push
