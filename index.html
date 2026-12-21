@@ -158,7 +158,15 @@ async function loadBreaches(){
  state.breaches=Array.isArray(j.items)?j.items:[];
  renderBreaches();setSource('brechas.es · brechas en España',true,state.breaches.filter(b=>inSelectedPeriod(b.date)).length+' registros en el periodo · GitHub Actions');
 }
-function renderCves(){const feed=$('cve-feed');feed.innerHTML=state.cves.slice(0,12).map(v=>{const c=v.cvss,sev=v.severity||'N/D';return `<div class="item"><a class="item-title" href="https://nvd.nist.gov/vuln/detail/${encodeURIComponent(v.id)}" target="_blank" rel="noopener noreferrer">${esc(v.id)} · ${esc(sev)}${c!==null?' · '+c.toFixed(1):''}</a><div class="meta"><span>${esc(v.published||'')}</span><span>${esc((v.description||'').slice(0,150))}${(v.description||'').length>150?'…':''}</span></div></div>`}).join('')||'<div class="empty">NVD no ha devuelto CVE en este periodo o la consulta ha fallado.</div>'}
+function renderCves(){
+ const feed=$('cve-feed');
+ feed.innerHTML=state.cves.slice(0,12).map(v=>{
+  const score=v.cvss,raw=(v.severity||'UNKNOWN').toUpperCase();
+  const levels={CRITICAL:{label:'CRÍTICA',css:'critical'},HIGH:{label:'ALTA',css:'high'},MEDIUM:{label:'MEDIA',css:'medium'},LOW:{label:'BAJA',css:'low'},UNKNOWN:{label:'SIN CLASIFICAR',css:'unclassified'}};
+  const severity=levels[raw]||levels.UNKNOWN;
+  return '<div class="item"><a class="item-title" href="https://nvd.nist.gov/vuln/detail/'+encodeURIComponent(v.id)+'" target="_blank" rel="noopener noreferrer">'+esc(v.id)+(score!==null?' · CVSS '+score.toFixed(1):'')+'</a><div class="meta"><span>'+esc(v.published||'')+'</span><span class="pill '+severity.css+'">'+severity.label+'</span></div><div class="source-desc">'+esc((v.description||'').slice(0,150))+((v.description||'').length>150?'…':'')+'</div></div>';
+ }).join('')||'<div class="empty">NVD no ha devuelto CVE en este periodo o la consulta ha fallado.</div>';
+}
 function makeChart(id,type,data,options={}){if(state.charts[id])state.charts[id].destroy();state.charts[id]=new Chart($(id),{type,data,options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{color:'#a9bdd3',font:{family:'Manrope',size:10},boxWidth:9}}},scales:type==='doughnut'?{}:{x:{ticks:{color:'#8fa5bd',font:{size:9}},grid:{color:'#1b2b40'}},y:{beginAtZero:true,ticks:{color:'#8fa5bd',precision:0,font:{size:9}},grid:{color:'#1b2b40'}}},...options}})}
 function renderCharts(){
  const days=selectedDays(),start=since(days),day=new Date(start);day.setHours(0,0,0,0);const today=new Date();today.setHours(0,0,0,0);const counts={};for(const d=new Date(day);d<=today;d.setDate(d.getDate()+1))counts[d.toISOString().slice(0,10)]=0
