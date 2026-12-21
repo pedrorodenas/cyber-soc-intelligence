@@ -87,10 +87,25 @@ function catName(c){return({ransomware:'Ransomware',breach:'Brechas',phishing:'P
 function roughSeverity(t){t=(t||'').toLowerCase();if(/critical|zero.?day|massive|millions|nation.?state|ransomware|exfiltrat|hospital|government|infrastructure/.test(t))return'CRÍTICA';if(/breach|leak|attack|hack|malware|phishing|expos/.test(t))return'ALTA';return'MEDIA'}
 function badge(s){return s==='CRÍTICA'?'critical':s==='ALTA'?'high':s==='MEDIA'?'medium':'low'}
 function renderNews(){const feed=$('news-feed');const f=$('category').value;const arr=state.news.filter(n=>f==='all'||classify(n.title)===f);$('news-count').textContent=state.news.length;$('news-tag').textContent=arr.length+' RESULTADOS';feed.innerHTML=arr.slice(0,35).map(n=>{const c=classify(n.title),sev=roughSeverity(n.title);return `<div class="item"><a class="item-title" href="${esc(n.url)}" target="_blank" rel="noopener noreferrer">${esc(n.title)}</a><div class="meta"><span>${esc(n.domain||'Fuente')}</span><span>${esc(n.dateLabel||'')}</span><span>${catName(c)}</span><span class="pill ${badge(sev)}">${sev} · ESTIMADA</span></div></div>`}).join('')||'<div class="empty">No hay noticias para este filtro o la fuente no ha devuelto resultados.</div>'}
+function breachSeverity(b){
+ const raw=[b.severity,b.risk,b.description,b.title].filter(Boolean).join(' ').toLowerCase();
+ const m=raw.match(/riesgo\s+(muy\s+alto|cr[ií]tico|alto|medio|moderado|bajo)/i);
+ const value=(m?.[1]||'').replace(/\s+/g,' ').toLowerCase();
+ if(/muy alto|cr[ií]tico/.test(value))return{label:'CRÍTICA',css:'critical'};
+ if(value==='alto')return{label:'ALTA',css:'high'};
+ if(value==='medio'||value==='moderado')return{label:'MEDIA',css:'medium'};
+ if(value==='bajo')return{label:'BAJA',css:'low'};
+ return{label:'SIN CLASIFICAR',css:'unclassified'};
+}
 function renderBreaches(){
  const feed=$('breach-feed');const items=state.breaches.filter(b=>inSelectedPeriod(b.date)).slice(0,20);
  $('breach-tag').textContent=items.length+' REGISTROS';
- feed.innerHTML=items.map(b=>{const title=b.title||b.company||'Brecha publicada';const url=/^https?:\/\//i.test(b.link||'')?b.link:'https://brechas.es/';const risk=(b.risk||b.severity||'').toString();const date=b.date||'';return `<div class="item"><a class="item-title" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(title)}</a><div class="meta"><span>${esc(date)}</span><span>${esc(b.company||'Registro brechas.es')}</span><span>${esc(risk)}</span></div><div class="source-desc">${esc((b.description||'').replace(/<[^>]*>/g,' ').slice(0,220))}</div></div>`}).join('')||'<div class="empty">No hay registros disponibles en la última copia del feed.</div>';
+ feed.innerHTML=items.map(b=>{
+  const title=b.title||b.company||'Brecha publicada';
+  const url=/^https?:\/\//i.test(b.link||'')?b.link:'https://brechas.es/';
+  const severity=breachSeverity(b);
+  return '<div class="item"><a class="item-title" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">'+esc(title)+'</a><div class="meta"><span>'+esc(b.date||'')+'</span><span>'+esc(b.company||b.risk||'Registro brechas.es')+'</span><span class="pill '+severity.css+'">'+severity.label+'</span></div><div class="source-desc">'+esc((b.description||'').replace(/<[^>]*>/g,' ').slice(0,220))+'</div></div>';
+ }).join('')||'<div class="empty">No hay registros disponibles en la última copia del feed.</div>';
 }
 function renderCertEu(){
  const feed=$('certeu-feed'),items=state.certEu.filter(a=>inSelectedPeriod(a.date)).slice(0,15);
@@ -111,10 +126,25 @@ async function loadCertEu(){
  state.certEu=Array.isArray(j.items)?j.items:[];
  renderCertEu();setSource('CERT-EU · avisos',true,state.certEu.filter(a=>inSelectedPeriod(a.date)).length+' avisos en el periodo · RSS oficial');
 }
+function incibeSeverity(a){
+ const raw=[a.severity,a.importance,a.description,a.title].filter(Boolean).join(' ');
+ const m=raw.match(/([1-5])\s*[-–:]\s*(Cr[ií]tica|Alta|Media|Baja|Muy baja)/i);
+ const label=(m?.[2]||'').toUpperCase();
+ if(/CR[IÍ]TICA/.test(label))return{label:'CRÍTICA',css:'critical'};
+ if(label==='ALTA')return{label:'ALTA',css:'high'};
+ if(label==='MEDIA')return{label:'MEDIA',css:'medium'};
+ if(label==='BAJA'||label==='MUY BAJA')return{label:'BAJA',css:'low'};
+ return{label:'SIN CLASIFICAR',css:'unclassified'};
+}
 function renderIncibe(){
  const feed=$('incibe-feed'),items=state.incibe.filter(a=>inSelectedPeriod(a.date)).slice(0,15);
  $('incibe-tag').textContent=items.length+' ALERTAS';
- feed.innerHTML=items.map(a=>{const title=a.title||'Aviso de seguridad';const url=/^https?:\/\//i.test(a.link||'')?a.link:'https://www.incibe.es/incibe-cert/alerta-temprana/avisos';return `<div class="item"><a class="item-title" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(title)}</a><div class="meta"><span>${esc(a.date||'Fecha no disponible')}</span><span>INCIBE-CERT</span></div><div class="source-desc">${esc((a.description||'').replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').slice(0,240))}</div></div>`}).join('')||'<div class="empty">El RSS no ha devuelto alertas o la fuente no está disponible.</div>';
+ feed.innerHTML=items.map(a=>{
+  const title=a.title||'Aviso de seguridad';
+  const url=/^https?:\/\//i.test(a.link||'')?a.link:'https://www.incibe.es/incibe-cert/alerta-temprana/avisos';
+  const severity=incibeSeverity(a);
+  return '<div class="item"><a class="item-title" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">'+esc(title)+'</a><div class="meta"><span>'+esc(a.date||'Fecha no disponible')+'</span><span class="pill '+severity.css+'">'+severity.label+'</span><span>INCIBE-CERT</span></div><div class="source-desc">'+esc((a.description||'').replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').slice(0,240))+'</div></div>';
+ }).join('')||'<div class="empty">El RSS no ha devuelto alertas o la fuente no está disponible.</div>';
 }
 async function loadIncibe(){
  const r=await fetch('./data/incibe.json?ts='+Date.now(),{cache:'no-store'});if(!r.ok)throw Error('INCIBE-CERT RSS: HTTP '+r.status);
