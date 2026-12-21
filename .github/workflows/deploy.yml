@@ -123,11 +123,11 @@ jobs:
               else:
                   path.write_text(json.dumps({"_error": "RSS temporalmente no disponible; no hay copia previa."}), encoding="utf-8")
 
-          # CCN-CERT bloquea las peticiones directas desde GitHub Actions (HTTP 403).
-          # Se prueba primero la página oficial y, si el servidor la bloquea,
-          # se consulta la misma URL oficial mediante un proxy de lectura.
+          # CCN-CERT puede bloquear algunas peticiones de GitHub Actions.
+          # Se prueban página y RSS oficiales, con y sin www, antes de declarar error.
           from html.parser import HTMLParser
           from urllib.parse import urljoin, quote
+          import xml.etree.ElementTree as ET
 
           class AlertTableParser(HTMLParser):
               def __init__(self):
@@ -160,8 +160,15 @@ jobs:
 
           path = pathlib.Path("data/ccn.json")
           page_url = "https://www.ccn-cert.cni.es/es/seguridad-al-dia/alertas-ccn-cert.html"
+          feed_urls = [
+              "https://www.ccn-cert.cni.es/es/seguridad-al-dia/alertas-ccn-cert.feed?type=rss",
+              "https://ccn-cert.cni.es/es/seguridad-al-dia/alertas-ccn-cert.feed?type=rss"
+          ]
           sources = [
-              ("directa", page_url),
+              ("página oficial www", page_url),
+              ("página oficial sin www", page_url.replace("www.ccn-cert.cni.es", "ccn-cert.cni.es")),
+              ("RSS oficial www", feed_urls[0]),
+              ("RSS oficial sin www", feed_urls[1]),
               ("proxy de lectura", "https://api.allorigins.win/raw?url=" + quote(page_url, safe=""))
           ]
           items = []
@@ -170,43 +177,62 @@ jobs:
               try:
                   req = urllib.request.Request(source_url, headers={
                       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36",
-                      "Accept": "text/html,application/xhtml+xml,*/*"
+                      "Accept": "application/rss+xml, application/xml, text/xml, text/html,application/xhtml+xml,*/*"
                   })
-                  with urllib.request.urlopen(req, timeout=60) as response:
-                      page = response.read().decode("utf-8", errors="replace")
-                  parser = AlertTableParser()
-                  parser.feed(page)
-                  for row in parser.rows:
-                      if len(row) < 2:
-                          continue
-                      title_cell, date_cell = row[0], row[1]
-                      title, date = title_cell["text"], date_cell["text"]
-                      if not title or not date or title.lower() in ("título", "title"):
-                          continue
-                      href = next((x["href"] for x in title_cell["links"] if x["href"]), "")
-                      if href:
-                          items.append({
-                              "title": title,
-                              "link": urljoin(page_url, href),
-                              "description": "Alerta publicada por CCN-CERT.",
-                              "date": date
-                          })
+                  with urllib.request.urlopen(req, timeout=45) as response:
+                      raw = response.read()
+                  if ".feed" in source_url or b"<rss" in raw[:500].lower() or b"<feed" in raw[:500].lower():
+                      root = ET.fromstring(raw)
+                      for node in root.findall(".//item"):
+                          def rss_field(name):
+                              el = node.find(name)
+                              return (el.text or "").strip() if el is not None else ""
+                          title, link = rss_field("title"), rss_field("link")
+                          if title and link:
+                              items.append({"title": title, "link": link, "description": rss_field("description") or "Alerta publicada por CCN-CERT.", "date": rss_field("pubDate") or rss_field("date")})
+                      if not items:
+                          ns = {"a": "http://www.w3.org/2005/Atom"}
+                          for node in root.findall(".//a:entry", ns):
+                              title = node.find("a:title", ns)
+                              link = node.find("a:link", ns)
+                              summary = node.find("a:summary", ns)
+                              updated = node.find("a:updated", ns)
+                              href = link.attrib.get("href", "") if link is not None else ""
+                              if title is not None and title.text and href:
+                                  items.append({"title": title.text.strip(), "link": urljoin(page_url, href), "description": summary.text.strip() if summary is not None and summary.text else "Alerta publicada por CCN-CERT.", "date": updated.text.strip() if updated is not None and updated.text else ""})
+                  else:
+                      page = raw.decode("utf-8", errors="replace")
+                      parser = AlertTableParser()
+                      parser.feed(page)
+                      for row in parser.rows:
+                          if len(row) < 2:
+                              continue
+                          title_cell, date_cell = row[0], row[1]
+                          title, date = title_cell["text"], date_cell["text"]
+                          if not title or not date or title.lower() in ("título", "title"):
+                              continue
+                          href = next((x["href"] for x in title_cell["links"] if x["href"]), "")
+                          if href:
+                              items.append({"title": title, "link": urljoin(page_url, href), "description": "Alerta publicada por CCN-CERT.", "date": date})
                   if items:
-                      print(f"CCN-CERT: captura correcta mediante {source_name}")
+                      print(f"CCN-CERT: captura correcta mediante {source_name} ({len(items)} alertas)")
                       break
-                  last_error = f"{source_name}: respuesta recibida, pero no se reconoció la tabla"
+                  last_error = f"{source_name}: respuesta recibida, pero no se encontraron alertas"
               except Exception as exc:
                   last_error = f"{source_name}: {type(exc).__name__}: {exc}"
                   print("CCN-CERT " + last_error)
 
           if items:
-              payload = {
-                  "items": items,
-                  "updated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-                  "source": page_url
-              }
+              # Elimina duplicados por URL y conserva el orden de publicación.
+              unique, seen = [], set()
+              for item in items:
+                  key = item.get("link") or item.get("title")
+                  if key not in seen:
+                      seen.add(key)
+                      unique.append(item)
+              payload = {"items": unique, "updated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "source": page_url}
               path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
-              print(f"ccn.json: OK ({len(items)} alertas)")
+              print(f"ccn.json: OK ({len(unique)} alertas)")
           else:
               old = {}
               if path.exists() and path.stat().st_size:
@@ -217,10 +243,7 @@ jobs:
               if isinstance(old.get("items"), list) and old["items"]:
                   print("ccn.json: se conserva la última copia válida")
               else:
-                  path.write_text(json.dumps({
-                      "_error": "CCN-CERT no accesible desde GitHub Actions (" + last_error + ").",
-                      "items": []
-                  }), encoding="utf-8")
+                  path.write_text(json.dumps({"_error": "CCN-CERT no accesible desde GitHub Actions (" + last_error + ").", "items": []}), encoding="utf-8")
                   print("ccn.json: ERROR - " + last_error)
 
           # brechas.es publica un RSS con avisos recientes. Se transforma a JSON
