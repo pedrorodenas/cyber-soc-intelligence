@@ -100,8 +100,9 @@ function renderCertEu(){
   const summary=a.description_es||a.description||'Resumen no disponible.';
   const url=/^https?:\/\//i.test(a.link||'')?a.link:'https://cert.europa.eu/publications/security-advisories/2026';
   const severity=a.severity||'SIN CLASIFICAR';
-  const css=severity==='CRÍTICA'?'critical':severity==='ALTA'?'high':severity==='MEDIA'?'medium':'low';
-  return '<div class="item"><a class="item-title" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">'+esc(a.id? a.id+' · ':'')+esc(title)+'</a><div class="meta"><span>'+esc(a.date||'Fecha no disponible')+'</span><span class="pill '+css+'">'+esc(severity)+'</span><span>CERT-EU</span></div><div class="source-desc">'+esc(summary.replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').slice(0,260))+'</div></div>';
+  const css=severity==='CRÍTICA'?'critical':severity==='ALTA'?'high':severity==='MEDIA'?'medium':severity==='BAJA'?'low':'low';
+  const translationLabel=a.translation_status==='traducido'?'TRADUCCIÓN AUTOMÁTICA':'ORIGINAL · TRADUCCIÓN PENDIENTE';
+  return '<div class="item"><a class="item-title" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">'+esc(a.id? a.id+' · ':'')+esc(title)+'</a><div class="meta"><span>'+esc(a.date||'Fecha no disponible')+'</span><span class="pill '+css+'">'+esc(severity)+'</span><span>CERT-EU</span><span>'+translationLabel+'</span></div><div class="source-desc">'+esc(summary.replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').slice(0,260))+'</div></div>';
  }).join('')||'<div class="empty">No hay avisos de CERT-EU en el periodo seleccionado.</div>';
 }
 async function loadCertEu(){
