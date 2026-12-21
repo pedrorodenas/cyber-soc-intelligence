@@ -123,55 +123,106 @@ jobs:
               else:
                   path.write_text(json.dumps({"_error": "RSS temporalmente no disponible; no hay copia previa."}), encoding="utf-8")
 
-          # CCN-CERT publica sus alertas mediante RSS.
+          # CCN-CERT: la página HTML oficial de alertas es más fiable que el RSS,
+          # que puede quedarse desactualizado. Extraemos las filas de su tabla pública.
+          import html
+          from html.parser import HTMLParser
+          from urllib.parse import urljoin
+          class AlertTableParser(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.rows = []
+                  self.row = None
+                  self.cell = None
+                  self.anchor = None
+              def handle_starttag(self, tag, attrs):
+                  attrs = dict(attrs)
+                  if tag == "tr":
+                      self.row = []
+                  elif tag in ("td", "th") and self.row is not None:
+                      self.cell = {"text": [], "links": []}
+                  elif tag == "a" and self.cell is not None:
+                      self.anchor = {"href": attrs.get("href", ""), "text": []}
+              def handle_data(self, data):
+                  if self.anchor is not None:
+                      self.anchor["text"].append(data)
+                  elif self.cell is not None:
+                      self.cell["text"].append(data)
+              def handle_endtag(self, tag):
+                  if tag == "a" and self.anchor is not None:
+                      self.cell["links"].append({
+                          "href": self.anchor["href"],
+                          "text": " ".join(" ".join(self.anchor["text"]).split())
+                      })
+                      self.anchor = None
+                  elif tag in ("td", "th") and self.cell is not None:
+                      self.cell["text"] = " ".join(" ".join(self.cell["text"]).split())
+                      self.row.append(self.cell)
+                      self.cell = None
+                  elif tag == "tr" and self.row is not None:
+                      self.rows.append(self.row)
+                      self.row = None
+
           path = pathlib.Path("data/ccn.json")
           success = False
+          page_url = "https://www.ccn-cert.cni.es/es/seguridad-al-dia/alertas-ccn-cert.html"
           for attempt in range(4):
               try:
-                  req = urllib.request.Request("https://www.ccn-cert.cni.es/es/seguridad-al-dia/alertas-ccn-cert.feed?type=rss", headers={
+                  req = urllib.request.Request(page_url, headers={
                       "User-Agent": "Mozilla/5.0 (compatible; CyberSOCIntelligence/1.0; +https://github.com/pedrorodenas/cyber-soc-intelligence)",
-                      "Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml"
+                      "Accept": "text/html,application/xhtml+xml"
                   })
                   with urllib.request.urlopen(req, timeout=60) as response:
-                      root = ET.fromstring(response.read())
+                      page = response.read().decode("utf-8", errors="replace")
+                  parser = AlertTableParser()
+                  parser.feed(page)
                   items = []
-                  for node in root.findall(".//item"):
-                      def field(name):
-                          el = node.find(name)
-                          return (el.text or "").strip() if el is not None else ""
-                      desc = field("description")
-                      if not desc:
-                          enc = node.find("{http://purl.org/rss/1.0/modules/content/}encoded")
-                          desc = (enc.text or "").strip() if enc is not None else ""
-                      items.append({"title": field("title"), "link": field("link"), "description": desc, "date": field("pubDate")})
+                  for row in parser.rows:
+                      if len(row) < 2:
+                          continue
+                      title_cell, date_cell = row[0], row[1]
+                      title = title_cell["text"]
+                      date = date_cell["text"]
+                      if not title or title.lower() in ("título", "title") or not date:
+                          continue
+                      href = next((a["href"] for a in title_cell["links"] if a["href"]), "")
+                      if not href:
+                          continue
+                      items.append({
+                          "title": title,
+                          "link": urljoin(page_url, href),
+                          "description": "Alerta publicada por CCN-CERT.",
+                          "date": date
+                      })
                   if not items:
-                      ns = {"a": "http://www.w3.org/2005/Atom"}
-                      for node in root.findall(".//a:entry", ns):
-                          title = node.find("a:title", ns)
-                          link = node.find("a:link[@rel='alternate']", ns) or node.find("a:link", ns)
-                          summary = node.find("a:summary", ns) or node.find("a:content", ns)
-                          updated = node.find("a:updated", ns) or node.find("a:published", ns)
-                          items.append({"title": title.text.strip() if title is not None and title.text else "", "link": link.attrib.get("href", "") if link is not None else "", "description": summary.text.strip() if summary is not None and summary.text else "", "date": updated.text.strip() if updated is not None and updated.text else ""})
-                  payload = {"items": items, "updated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+                      raise ValueError("La página oficial no contiene filas de alertas reconocibles.")
+                  payload = {"items": items, "updated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "source": page_url}
                   path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
-                  print(f"ccn.json: OK ({len(items)} alertas)")
+                  print(f"ccn.json: OK ({len(items)} alertas desde la página oficial)")
                   success = True
                   break
               except urllib.error.HTTPError as exc:
-                  print(f"CCN-CERT RSS: HTTP {exc.code}, intento {attempt + 1}/4")
+                  print(f"CCN-CERT página oficial: HTTP {exc.code}, intento {attempt + 1}/4")
                   if exc.code != 429 and exc.code < 500:
                       break
                   if attempt < 3:
                       time.sleep(30 * (2 ** attempt))
               except Exception as exc:
-                  print(f"CCN-CERT RSS: {exc}, intento {attempt + 1}/4")
+                  print(f"CCN-CERT página oficial: {exc}, intento {attempt + 1}/4")
                   if attempt < 3:
                       time.sleep(15 * (2 ** attempt))
           if not success:
               if path.exists() and path.stat().st_size:
-                  print("ccn.json: se conserva la última copia válida")
+                  try:
+                      old = json.loads(path.read_text(encoding="utf-8"))
+                  except Exception:
+                      old = {}
+                  if isinstance(old.get("items"), list) and old["items"]:
+                      print("ccn.json: se conserva la última copia válida")
+                  else:
+                      path.write_text(json.dumps({"_error": "Página oficial temporalmente no disponible; no hay copia previa válida."}), encoding="utf-8")
               else:
-                  path.write_text(json.dumps({"_error": "RSS temporalmente no disponible; no hay copia previa."}), encoding="utf-8")
+                  path.write_text(json.dumps({"_error": "Página oficial temporalmente no disponible; no hay copia previa válida."}), encoding="utf-8")
 
           # brechas.es publica un RSS con avisos recientes. Se transforma a JSON
           # para que GitHub Pages lo sirva desde el mismo dominio y evitar CORS.
