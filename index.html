@@ -86,7 +86,7 @@ function renderNews(){const feed=$('news-feed');const f=$('category').value;cons
 function renderBreaches(){
  const feed=$('breach-feed');const items=state.breaches.slice(0,20);
  $('breach-tag').textContent=items.length+' REGISTROS';
- feed.innerHTML=items.map(b=>{const title=b.title||b.company||'Brecha publicada';const url=/^https?:\\/\\//i.test(b.link||'')?b.link:'https://brechas.es/';const risk=(b.risk||b.severity||'').toString();const date=b.date||'';return `<div class="item"><a class="item-title" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(title)}</a><div class="meta"><span>${esc(date)}</span><span>${esc(b.company||'Registro brechas.es')}</span><span>${esc(risk)}</span></div><div class="source-desc">${esc((b.description||'').replace(/<[^>]*>/g,' ').slice(0,220))}</div></div>`}).join('')||'<div class="empty">No hay registros disponibles en la última copia del feed.</div>';
+ feed.innerHTML=items.map(b=>{const title=b.title||b.company||'Brecha publicada';const url=/^https?:\/\//i.test(b.link||'')?b.link:'https://brechas.es/';const risk=(b.risk||b.severity||'').toString();const date=b.date||'';return `<div class="item"><a class="item-title" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(title)}</a><div class="meta"><span>${esc(date)}</span><span>${esc(b.company||'Registro brechas.es')}</span><span>${esc(risk)}</span></div><div class="source-desc">${esc((b.description||'').replace(/<[^>]*>/g,' ').slice(0,220))}</div></div>`}).join('')||'<div class="empty">No hay registros disponibles en la última copia del feed.</div>';
 }
 async function loadBreaches(){
  const r=await fetch('./data/brechas.json?ts='+Date.now(),{cache:'no-store'});if(!r.ok)throw Error('brechas.es: HTTP '+r.status);
