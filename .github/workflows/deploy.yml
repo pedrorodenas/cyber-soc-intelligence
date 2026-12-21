@@ -4,17 +4,17 @@ on:
   push:
     branches: [main]
   schedule:
-    - cron: "*/15 * * * *"
+    - cron: "17 * * * *"
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   deploy:
@@ -25,27 +25,55 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Fetch OSINT feeds server-side
+      - name: Fetch OSINT feeds with rate-limit protection
         run: |
           mkdir -p data
           python - <<'PY'
-          import json, urllib.request, pathlib
+          import json, pathlib, time, urllib.request, urllib.error
           feeds = {
             "kev.json": "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json",
-            "gdelt.json": "https://api.gdeltproject.org/api/v2/doc/doc?query=%28cybersecurity%20OR%20%22cyber%20attack%22%20OR%20ransomware%20OR%20%22data%20breach%22%20OR%20phishing%20OR%20malware%20OR%20vulnerability%29&mode=ArtList&format=json&maxrecords=250&sort=HybridRel&timespan=30d"
+            "gdelt.json": "https://api.gdeltproject.org/api/v2/doc/doc?query=%28cybersecurity%20OR%20%22cyber%20attack%22%20OR%20ransomware%20OR%20%22data%20breach%22%20OR%20phishing%20OR%20malware%20OR%20vulnerability%29&mode=ArtList&format=json&maxrecords=100&sort=HybridRel&timespan=30d"
           }
           for filename, url in feeds.items():
               path = pathlib.Path("data") / filename
-              try:
-                  req = urllib.request.Request(url, headers={"User-Agent": "CyberSOCIntelligence/1.0"})
-                  with urllib.request.urlopen(req, timeout=45) as response:
-                      payload = json.loads(response.read().decode("utf-8"))
-                  path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
-                  print(f"{filename}: OK")
-              except Exception as exc:
-                  path.write_text(json.dumps({"_error": str(exc)}), encoding="utf-8")
-                  print(f"{filename}: ERROR: {exc}")
+              success = False
+              for attempt in range(4):
+                  try:
+                      req = urllib.request.Request(url, headers={
+                          "User-Agent": "Mozilla/5.0 (compatible; CyberSOCIntelligence/1.0; +https://github.com/pedrorodenas/cyber-soc-intelligence)",
+                          "Accept": "application/json"
+                      })
+                      with urllib.request.urlopen(req, timeout=60) as response:
+                          payload = json.loads(response.read().decode("utf-8"))
+                      path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+                      print(f"{filename}: OK")
+                      success = True
+                      break
+                  except urllib.error.HTTPError as exc:
+                      print(f"{filename}: HTTP {exc.code}, intento {attempt + 1}/4")
+                      if exc.code != 429 and exc.code < 500:
+                          break
+                      if attempt < 3:
+                          time.sleep(30 * (2 ** attempt))
+                  except Exception as exc:
+                      print(f"{filename}: {exc}, intento {attempt + 1}/4")
+                      if attempt < 3:
+                          time.sleep(15 * (2 ** attempt))
+              if not success:
+                  if path.exists() and path.stat().st_size:
+                      print(f"{filename}: se conserva la última copia válida")
+                  else:
+                      path.write_text(json.dumps({"_error": "Fuente temporalmente no disponible; no hay copia previa."}), encoding="utf-8")
           PY
+      - name: Save feed snapshots
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/kev.json data/gdelt.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Update OSINT feed snapshots [skip ci]"
+            git push
+          fi
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
       - name: Upload site artifact
