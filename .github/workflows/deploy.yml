@@ -32,7 +32,7 @@ jobs:
           import json, pathlib, time, urllib.request, urllib.error
           feeds = {
             "kev.json": "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json",
-            "gdelt.json": "https://api.gdeltproject.org/api/v2/doc/doc?query=%28cybersecurity%20OR%20%22cyber%20attack%22%20OR%20ransomware%20OR%20%22data%20breach%22%20OR%20phishing%20OR%20malware%20OR%20vulnerability%29&mode=ArtList&format=json&maxrecords=100&sort=HybridRel&timespan=30d"
+            "gdelt.json": "https://api.gdeltproject.org/api/v2/doc/doc?query=%28cybersecurity%20OR%20%22cyber%20attack%22%20OR%20ransomware%20OR%20%22data%20breach%22%20OR%20phishing%20OR%20malware%20OR%20vulnerability%29&mode=ArtList&format=json&maxrecords=250&sort=HybridRel&timespan=365d"
           }
           for filename, url in feeds.items():
               path = pathlib.Path("data") / filename
