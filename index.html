@@ -253,12 +253,13 @@ function renderCve15Chart(){
  });
 }
 function renderTopics(){
- const records=incidentRecords();
+ // Usa el mismo snapshot GDELT y el mismo conjunto de noticias que el panel "Últimas noticias y alertas (Global)".
+ const records=state.news;
  const cats={ransomware:0,breach:0,phishing:0,malware:0,vulnerability:0,cloud:0,attack:0};
- records.forEach(r=>{const category=classify((r.title||'')+' '+(r.description||''));cats[category]++});
+ records.forEach(r=>{const category=classify(r.title||'');cats[category]++});
  const categoryKeys=Object.keys(cats),categoryValues=Object.values(cats),categoryTotal=categoryValues.reduce((a,b)=>a+b,0);
  const categoryInfo={ransomware:'Ransomware, extorsión digital o secuestro de información.',breach:'Filtraciones, exposición o robo de datos.',phishing:'Suplantación, engaños y fraudes para obtener datos o dinero.',malware:'Software malicioso: troyanos, botnets, spyware y amenazas similares.',vulnerability:'Vulnerabilidades identificadas por CVE/CVSS, fallos de seguridad y exploits.',cloud:'Incidentes y fallos de configuración en servicios cloud, contenedores y almacenamiento expuesto.',attack:'Otros ciberataques no incluidos en las categorías anteriores.'};
- makeChart('categoryChart','bar',{labels:categoryKeys.map(catName),datasets:[{data:categoryValues,backgroundColor:palette,borderRadius:5}]},{indexAxis:'y',plugins:{legend:{display:false},tooltip:{enabled:true,callbacks:{label(ctx){const n=ctx.raw||0,pct=categoryTotal?(n/categoryTotal*100).toFixed(1):'0.0';return `${n.toLocaleString('es-ES')} registros (${pct}%)`},afterLabel(ctx){return categoryInfo[categoryKeys[ctx.dataIndex]]||''},afterBody(items){const key=categoryKeys[items[0]?.dataIndex];return records.filter(r=>classify((r.title||'')+' '+(r.description||''))===key).slice(0,3).map(r=>'Ejemplo ('+r.source+'): '+r.title)}}}},scales:{x:{beginAtZero:true,ticks:{color:'#8fa5bd',precision:0},grid:{color:'#1b2b40'}},y:{ticks:{color:'#a9bdd3',font:{size:9}},grid:{display:false}}}});
+ makeChart('categoryChart','bar',{labels:categoryKeys.map(catName),datasets:[{data:categoryValues,backgroundColor:palette,borderRadius:5}]},{indexAxis:'y',plugins:{legend:{display:false},tooltip:{enabled:true,callbacks:{label(ctx){const n=ctx.raw||0,pct=categoryTotal?(n/categoryTotal*100).toFixed(1):'0.0';return `${n.toLocaleString('es-ES')} registros (${pct}%)`},afterLabel(ctx){return categoryInfo[categoryKeys[ctx.dataIndex]]||''},afterBody(items){const key=categoryKeys[items[0]?.dataIndex];return records.filter(r=>classify(r.title||'')===key).slice(0,3).map(r=>'Ejemplo (GDELT · '+(r.domain||r.country||'noticia global')+'): '+r.title)}}}},scales:{x:{beginAtZero:true,ticks:{color:'#8fa5bd',precision:0},grid:{color:'#1b2b40'}},y:{ticks:{color:'#a9bdd3',font:{size:9}},grid:{display:false}}}});
 }
 function renderCharts(){
  const start=periodStart(),day=new Date(start);day.setHours(0,0,0,0);const today=new Date();today.setHours(0,0,0,0);const counts={};
