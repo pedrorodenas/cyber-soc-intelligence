@@ -32,8 +32,8 @@ button,select{font:inherit}.shell{max-width:1600px;margin:auto;padding:22px}.top
  <span class="sub">Histórico disponible según cada fuente · GDELT: hasta 250 noticias por snapshot · NVD: hasta 2.000 CVE por consulta</span><span class="sub" id="updated">Esperando primera actualización…</span>
 </div>
 <section class="kpis">
- <div class="card kpi" style="--glow:#ff647c;--accent:#ff647c"><span class="k-icon">⚠</span><div class="k-label">Vulnerabilidades explotadas (KEV)</div><div class="k-value" id="kev-count">—</div><div class="k-note">Vulnerabilidades añadidas al catálogo en el periodo</div></div>
  <div class="card kpi" style="--glow:#47d7e8;--accent:#47d7e8"><span class="k-icon">◎</span><div class="k-label">Avisos, alertas y brechas</div><div class="k-value" id="news-count">—</div><div class="k-note">Registros de brechas.es, INCIBE-CERT y CERT-EU en el periodo</div></div>
+ <div class="card kpi" style="--glow:#ff647c;--accent:#ff647c"><span class="k-icon">⚠</span><div class="k-label">Vulnerabilidades explotadas (KEV)</div><div class="k-value" id="kev-count">—</div><div class="k-note">Vulnerabilidades añadidas al catálogo en el periodo</div></div>
  <div class="card kpi" style="--glow:#ff647c;--accent:#ff647c"><span class="k-icon">⬆</span><div class="k-label">CVE críticas / altas</div><div class="k-value kpi-severity-values"><span><strong id="critical-count" style="color:#ff647c">—</strong><small>CRÍTICAS</small></span><span><strong id="high-count" style="color:#ffb454">—</strong><small>ALTAS</small></span></div><div class="k-note">Según puntuación CVSS de NVD</div></div>
  <div class="card kpi" style="--glow:#ffb454;--accent:#ffb454"><span class="k-icon">◈</span><div class="k-label">CVE recientes consultadas</div><div class="k-value kpi-severity-values"><span><strong id="cve-patched-count" style="color:var(--green)">—</strong><small>CON PARCHE</small></span><span><strong id="cve-unpatched-count" style="color:var(--orange)">—</strong><small>SIN PARCHE IDENTIFICADO</small></span></div><div class="k-note" id="cve-patch-note">En el periodo seleccionado · referencias NVD etiquetadas como parche</div></div>
 </section>
@@ -104,7 +104,7 @@ function breachSeverity(b){
  return{label:'SIN CLASIFICAR',css:'unclassified'};
 }
 function renderBreaches(){
- const feed=$('breach-feed');const items=state.breaches.filter(b=>inSelectedPeriod(b.date)).slice(0,20);
+ const feed=$('breach-feed');const items=state.breaches.filter(b=>inSelectedPeriod(b.date));
  $('breach-tag').textContent=items.length+' REGISTROS';
  feed.innerHTML=items.map(b=>{
   const title=b.title||b.company||'Brecha publicada';
@@ -116,7 +116,7 @@ function renderBreaches(){
  renderTopics();
 }
 function renderCertEu(){
- const feed=$('certeu-feed'),items=state.certEu.filter(a=>inSelectedPeriod(a.date)).slice(0,15);
+ const feed=$('certeu-feed'),items=state.certEu.filter(a=>inSelectedPeriod(a.date));
  $('certeu-tag').textContent=items.length+' AVISOS';
  feed.innerHTML=items.map(a=>{
   const title=a.title_es||a.title||'Aviso de seguridad';
@@ -147,7 +147,7 @@ function incibeSeverity(a){
  return{label:'SIN CLASIFICAR',css:'unclassified'};
 }
 function renderIncibe(){
- const feed=$('incibe-feed'),items=state.incibe.filter(a=>inSelectedPeriod(a.date)).slice(0,15);
+ const feed=$('incibe-feed'),items=state.incibe.filter(a=>inSelectedPeriod(a.date));
  $('incibe-tag').textContent=items.length+' AVISOS';
  feed.innerHTML=items.map(a=>{
   const title=a.title||'Aviso de seguridad';
