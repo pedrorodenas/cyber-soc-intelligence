@@ -66,6 +66,97 @@ jobs:
                   else:
                       path.write_text(json.dumps({"_error": "Fuente temporalmente no disponible; no hay copia previa."}), encoding="utf-8")
 
+          # NVD: se descarga una única copia de los últimos 30 días desde GitHub Actions.
+          # El navegador consume el snapshot local y no llama directamente a services.nvd.nist.gov.
+          from datetime import datetime, timedelta, timezone
+          from urllib.parse import urlencode
+          nvd_path = pathlib.Path("data/nvd.json")
+          nvd_success = False
+          nvd_end = datetime.now(timezone.utc)
+          nvd_start = nvd_end - timedelta(days=30)
+          nvd_items = []
+          nvd_total = 0
+          page_size = 2000
+          start_index = 0
+          try:
+              while True:
+                  params = {
+                      "pubStartDate": nvd_start.strftime("%Y-%m-%dT%H:%M:%S.000Z"),
+                      "pubEndDate": nvd_end.strftime("%Y-%m-%dT%H:%M:%S.000Z"),
+                      "resultsPerPage": page_size,
+                      "startIndex": start_index
+                  }
+                  url = "https://services.nvd.nist.gov/rest/json/cves/2.0?" + urlencode(params)
+                  page = None
+                  for attempt in range(5):
+                      try:
+                          req = urllib.request.Request(url, headers={
+                              "User-Agent": "CyberSOCIntelligence/1.0",
+                              "Accept": "application/json"
+                          })
+                          with urllib.request.urlopen(req, timeout=90) as response:
+                              page = json.loads(response.read().decode("utf-8"))
+                          break
+                      except urllib.error.HTTPError as exc:
+                          print(f"NVD: HTTP {exc.code}, intento {attempt + 1}/5")
+                          if exc.code not in (403, 429, 503) or attempt == 4:
+                              raise
+                          time.sleep(12 * (attempt + 1))
+                      except Exception as exc:
+                          print(f"NVD: {exc}, intento {attempt + 1}/5")
+                          if attempt == 4:
+                              raise
+                          time.sleep(10 * (attempt + 1))
+                  if page is None:
+                      raise RuntimeError("NVD no devolvió una respuesta válida")
+                  nvd_total = int(page.get("totalResults", 0))
+                  page_size = int(page.get("resultsPerPage", page_size)) or page_size
+                  batch = page.get("vulnerabilities", [])
+                  for wrapper in batch:
+                      cve = wrapper.get("cve", {})
+                      metrics = cve.get("metrics", {})
+                      metric_list = (metrics.get("cvssMetricV31") or metrics.get("cvssMetricV30") or metrics.get("cvssMetricV2") or [])
+                      metric = metric_list[0] if metric_list else {}
+                      cvss_data = metric.get("cvssData", {})
+                      score = cvss_data.get("baseScore")
+                      severity = cvss_data.get("baseSeverity")
+                      if not severity and score is not None:
+                          severity = "CRITICAL" if score >= 9 else "HIGH" if score >= 7 else "MEDIUM" if score >= 4 else "LOW"
+                      references = cve.get("references", [])
+                      has_patch = any("patch" in [str(tag).lower() for tag in ref.get("tags", [])] for ref in references)
+                      descriptions = cve.get("descriptions", [])
+                      description = next((d.get("value", "") for d in descriptions if d.get("lang") == "en"), descriptions[0].get("value", "") if descriptions else "")
+                      nvd_items.append({
+                          "id": cve.get("id", ""),
+                          "published": cve.get("published", ""),
+                          "lastModified": cve.get("lastModified", ""),
+                          "description": description,
+                          "cvss": score,
+                          "severity": severity or "UNKNOWN",
+                          "hasPatch": has_patch
+                      })
+                  print(f"NVD: {len(nvd_items)}/{nvd_total} CVE descargadas")
+                  if not batch or len(nvd_items) >= nvd_total or start_index + page_size >= nvd_total:
+                      break
+                  start_index += page_size
+                  time.sleep(7)
+              nvd_payload = {
+                  "vulnerabilities": nvd_items,
+                  "totalResults": nvd_total,
+                  "updated": datetime.now(timezone.utc).isoformat(),
+                  "source": "https://services.nvd.nist.gov/rest/json/cves/2.0",
+                  "periodDays": 30
+              }
+              nvd_path.write_text(json.dumps(nvd_payload, ensure_ascii=False), encoding="utf-8")
+              print(f"nvd.json: OK ({len(nvd_items)} CVE de los últimos 30 días)")
+              nvd_success = True
+          except Exception as exc:
+              print("NVD: error al actualizar snapshot: " + str(exc))
+              if nvd_path.exists() and nvd_path.stat().st_size:
+                  print("nvd.json: se conserva la última copia válida")
+              else:
+                  nvd_path.write_text(json.dumps({"_error": "NVD temporalmente no disponible; no hay copia previa.", "vulnerabilities": []}), encoding="utf-8")
+
           # INCIBE-CERT publica avisos mediante el RSS oficial.
           # Se acumulan los registros recibidos para que el selector de periodo
           # no pierda avisos cuando el RSS solo devuelve una ventana reciente.
@@ -373,7 +464,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/kev.json data/gdelt.json data/brechas.json data/incibe.json data/cert_eu.json
+          git add data/kev.json data/gdelt.json data/brechas.json data/incibe.json data/cert_eu.json data/nvd.json
           if ! git diff --cached --quiet; then
             git commit -m "Update OSINT feed snapshots [skip ci]"
             # Otro proceso puede haber actualizado main mientras se descargaban
