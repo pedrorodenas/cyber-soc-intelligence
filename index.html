@@ -78,8 +78,8 @@ function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&l
 function setSource(name,ok,detail=''){state.sourceStatus[name]={ok,detail};renderSources()}
 const referenceSources=[
  ['brechas.es · todas las brechas de seguridad','https://brechas.es/brechas/'],
- ['INCIBE-CERT · alertas en España','https://www.incibe.es/incibe-cert/alerta-temprana/avisos'],
- ['CERT-EU · avisos de seguridad','https://cert.europa.eu/publications/security-advisories/2026'],
+ ['INCIBE-CERT · avisos de seguridad (RSS oficial)','https://www.incibe.es/incibe-cert/alerta-temprana/avisos/feed'],
+ ['CERT-EU · avisos de seguridad (RSS oficial)','https://cert.europa.eu/publications/security-advisories-rss'],
  ['ENISA · informes y amenazas europeas','https://www.enisa.europa.eu/publications'],
  ['CERT-EU · avisos e inteligencia de amenazas','https://cert.europa.eu/publications']
 ];
@@ -108,7 +108,7 @@ function renderBreaches(){
  $('breach-tag').textContent=items.length+' REGISTROS';
  feed.innerHTML=items.map(b=>{
   const title=b.title||b.company||'Brecha publicada';
-  const url=/^https?:\/\//i.test(b.link||'')?b.link:'https://brechas.es/';
+  const url=/^https?:\/\//i.test(b.link||'')?b.link:'https://brechas.es/brechas/';
   const severity=breachSeverity(b);
   return '<div class="item"><a class="item-title" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">'+esc(title)+'</a><div class="meta"><span>'+esc(b.date||'')+'</span><span>'+esc(b.company||b.risk||'Registro brechas.es')+'</span><span class="pill '+severity.css+'">'+severity.label+'</span></div><div class="source-desc">'+esc((b.description||'').replace(/<[^>]*>/g,' ').slice(0,220))+'</div></div>';
  }).join('')||'<div class="empty">No hay registros disponibles en la última copia del feed.</div>';
@@ -134,7 +134,7 @@ async function loadCertEu(){
  const r=await fetch('./data/cert_eu.json?ts='+Date.now(),{cache:'no-store'});if(!r.ok)throw Error('CERT-EU RSS: HTTP '+r.status);
  const j=await r.json();if(j._error)throw Error('GitHub Actions: '+j._error);
  state.certEu=Array.isArray(j.items)?j.items:[];
- renderCertEu();setSource('CERT-EU · avisos',true,state.certEu.filter(a=>inSelectedPeriod(a.date)).length+' avisos en el periodo · RSS oficial');
+ renderCertEu();setSource('CERT-EU · avisos',true,state.certEu.filter(a=>inSelectedPeriod(a.date)).length+' avisos del periodo · RSS oficial + histórico acumulado');
 }
 function incibeSeverity(a){
  const raw=[a.severity,a.importance,a.description,a.title].filter(Boolean).join(' ');
@@ -162,13 +162,13 @@ async function loadIncibe(){
  const r=await fetch('./data/incibe.json?ts='+Date.now(),{cache:'no-store'});if(!r.ok)throw Error('INCIBE-CERT RSS: HTTP '+r.status);
  const j=await r.json();if(j._error)throw Error('GitHub Actions: '+j._error);
  state.incibe=Array.isArray(j.items)?j.items:[];
- renderIncibe();setSource('INCIBE-CERT · avisos de seguridad',true,state.incibe.filter(a=>inSelectedPeriod(a.date)).length+' avisos en el periodo · RSS · GitHub Actions');
+ renderIncibe();setSource('INCIBE-CERT · avisos de seguridad',true,state.incibe.filter(a=>inSelectedPeriod(a.date)).length+' avisos del periodo · RSS oficial + histórico acumulado');
 }
 async function loadBreaches(){
  const r=await fetch('./data/brechas.json?ts='+Date.now(),{cache:'no-store'});if(!r.ok)throw Error('brechas.es: HTTP '+r.status);
  const j=await r.json();if(j._error)throw Error('GitHub Actions: '+j._error);
  state.breaches=Array.isArray(j.items)?j.items:[];
- renderBreaches();setSource('brechas.es · brechas en España',true,state.breaches.filter(b=>inSelectedPeriod(b.date)).length+' registros en el periodo · GitHub Actions');
+ renderBreaches();setSource('brechas.es · registro completo',true,state.breaches.filter(b=>inSelectedPeriod(b.date)).length+' registros del periodo · índice JSON de https://brechas.es/brechas/');
 }
 function renderCves(){
  const feed=$('cve-feed');
