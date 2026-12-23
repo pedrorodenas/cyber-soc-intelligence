@@ -112,6 +112,7 @@ function renderBreaches(){
   return '<div class="item"><a class="item-title" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">'+esc(title)+'</a><div class="meta"><span>'+esc(b.date||'')+'</span><span>'+esc(b.company||b.risk||'Registro brechas.es')+'</span><span class="pill '+severity.css+'">'+severity.label+'</span></div><div class="source-desc">'+esc((b.description||'').replace(/<[^>]*>/g,' ').slice(0,220))+'</div></div>';
  }).join('')||'<div class="empty">No hay registros disponibles en la última copia del feed.</div>';
  renderAnalyzedCount();
+ renderTopics();
 }
 function renderCertEu(){
  const feed=$('certeu-feed'),items=state.certEu.filter(a=>inSelectedPeriod(a.date)).slice(0,15);
@@ -126,6 +127,7 @@ function renderCertEu(){
   return '<div class="item"><a class="item-title" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">'+esc(a.id? a.id+' · ':'')+esc(title)+'</a><div class="meta"><span>'+esc(a.date||'Fecha no disponible')+'</span><span class="pill '+css+'">'+esc(severity)+'</span><span>CERT-EU</span><span>'+translationLabel+'</span></div><div class="source-desc">'+esc(summary.replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').slice(0,260))+'</div></div>';
  }).join('')||'<div class="empty">No hay avisos de CERT-EU en el periodo seleccionado.</div>';
  renderAnalyzedCount();
+ renderTopics();
 }
 async function loadCertEu(){
  const r=await fetch('./data/cert_eu.json?ts='+Date.now(),{cache:'no-store'});if(!r.ok)throw Error('CERT-EU RSS: HTTP '+r.status);
@@ -153,6 +155,7 @@ function renderIncibe(){
   return '<div class="item"><a class="item-title" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">'+esc(title)+'</a><div class="meta"><span>'+esc(a.date||'Fecha no disponible')+'</span><span class="pill '+severity.css+'">'+severity.label+'</span><span>INCIBE-CERT</span></div><div class="source-desc">'+esc((a.description||'').replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').slice(0,240))+'</div></div>';
  }).join('')||'<div class="empty">El RSS no ha devuelto alertas o la fuente no está disponible.</div>';
  renderAnalyzedCount();
+ renderTopics();
 }
 async function loadIncibe(){
  const r=await fetch('./data/incibe.json?ts='+Date.now(),{cache:'no-store'});if(!r.ok)throw Error('INCIBE-CERT RSS: HTTP '+r.status);
@@ -188,6 +191,18 @@ function renderCve15Chart(){
  const colors=values.map(n=>{const alpha=max?(.16+.84*n/max):.16;return 'rgba(71,215,232,'+alpha.toFixed(3)+')'});
  makeChart('cve15Chart','bar',{labels,datasets:[{label:'CVE publicadas',data:values,backgroundColor:colors,borderColor:'rgba(71,215,232,.95)',borderWidth:1,borderRadius:4,maxBarThickness:24}]},{plugins:{legend:{display:false},tooltip:{callbacks:{label(ctx){return (ctx.raw||0).toLocaleString('es-ES')+' CVE publicadas'}}}},scales:{x:{ticks:{color:'#8fa5bd',font:{size:8},maxRotation:45,minRotation:35},grid:{display:false}},y:{beginAtZero:true,ticks:{color:'#8fa5bd',precision:0,font:{size:9}},grid:{color:'#1b2b40'}}}});
 }
+function renderTopics(){
+ const records=[
+  ...state.breaches.filter(x=>inSelectedPeriod(x.date)).map(x=>({title:x.title||x.company||'',description:x.description||'',source:'brechas.es'})),
+  ...state.incibe.filter(x=>inSelectedPeriod(x.date)).map(x=>({title:x.title||'',description:x.description||'',source:'INCIBE-CERT'})),
+  ...state.certEu.filter(x=>inSelectedPeriod(x.date)).map(x=>({title:x.title_es||x.title||'',description:x.description_es||x.description||'',source:'CERT-EU'}))
+ ];
+ const cats={ransomware:0,breach:0,phishing:0,malware:0,vulnerability:0,cloud:0,attack:0};
+ records.forEach(r=>{const category=classify((r.title||'')+' '+(r.description||''));cats[category]++});
+ const categoryKeys=Object.keys(cats),categoryValues=Object.values(cats),categoryTotal=categoryValues.reduce((a,b)=>a+b,0);
+ const categoryInfo={ransomware:'Ransomware, extorsión digital o secuestro de información.',breach:'Filtraciones, exposición o robo de datos.',phishing:'Suplantación, engaños y fraudes para obtener datos o dinero.',malware:'Software malicioso: troyanos, botnets, spyware y amenazas similares.',vulnerability:'Vulnerabilidades identificadas por CVE/CVSS, fallos de seguridad y exploits.',cloud:'Incidentes y fallos de configuración en servicios cloud, contenedores y almacenamiento expuesto.',attack:'Otros ciberataques no incluidos en las categorías anteriores.'};
+ makeChart('categoryChart','bar',{labels:categoryKeys.map(catName),datasets:[{data:categoryValues,backgroundColor:palette,borderRadius:5}]},{indexAxis:'y',plugins:{legend:{display:false},tooltip:{enabled:true,callbacks:{label(ctx){const n=ctx.raw||0,pct=categoryTotal?(n/categoryTotal*100).toFixed(1):'0.0';return `${n.toLocaleString('es-ES')} registros (${pct}%)`},afterLabel(ctx){return categoryInfo[categoryKeys[ctx.dataIndex]]||''},afterBody(items){const key=categoryKeys[items[0]?.dataIndex];return records.filter(r=>classify((r.title||'')+' '+(r.description||''))===key).slice(0,3).map(r=>'Ejemplo ('+r.source+'): '+r.title)}}}},scales:{x:{beginAtZero:true,ticks:{color:'#8fa5bd',precision:0},grid:{color:'#1b2b40'}},y:{ticks:{color:'#a9bdd3',font:{size:9}},grid:{display:false}}}});
+}
 function renderCharts(){
  const start=periodStart(),day=new Date(start);day.setHours(0,0,0,0);const today=new Date();today.setHours(0,0,0,0);const counts={};for(const d=new Date(day);d<=today;d.setDate(d.getDate()+1))counts[localDateKey(d)]=0
  state.news.forEach(n=>{const parsed=dateValue(n.date),d=parsed?localDateKey(parsed):null;if(d&&counts[d]!==undefined)counts[d]++});
@@ -196,10 +211,7 @@ function renderCharts(){
  const severityInfo={'Crítica':'CVSS 9,0–10,0 · Riesgo crítico: atención prioritaria.','Alta':'CVSS 7,0–8,9 · Riesgo alto: priorizar evaluación y corrección.','Media':'CVSS 4,0–6,9 · Valorar exposición y contexto.','Baja':'CVSS 0,1–3,9 · Riesgo bajo según la puntuación CVSS.','Sin CVSS':'No hay puntuación CVSS disponible en los registros consultados.'};
  const severityValues=[sev.CRITICAL,sev.HIGH,sev.MEDIUM,sev.LOW,sev.UNKNOWN],severityTotal=severityValues.reduce((a,b)=>a+b,0);
  makeChart('severityChart','doughnut',{labels:['Crítica','Alta','Media','Baja','Sin CVSS'],datasets:[{data:severityValues,backgroundColor:['#ff647c','#ffb454','#e7d77c','#4bd6a0','#53677e'],borderWidth:0}]},{cutout:'68%',plugins:{tooltip:{enabled:true,callbacks:{label(ctx){const n=ctx.raw||0,pct=severityTotal?(n/severityTotal*100).toFixed(1):'0.0';return `${ctx.label}: ${n.toLocaleString('es-ES')} CVE (${pct}%)`},afterLabel(ctx){return severityInfo[ctx.label]||''}}}}});
- const cats={ransomware:0,breach:0,phishing:0,malware:0,vulnerability:0,cloud:0,attack:0};state.news.forEach(n=>cats[classify(n.title)]++);
- const categoryKeys=Object.keys(cats),categoryValues=Object.values(cats),categoryTotal=categoryValues.reduce((a,b)=>a+b,0);
- const categoryInfo={ransomware:'Ransomware, extorsión digital o secuestro de información.',breach:'Filtraciones, exposición o robo de datos.',phishing:'Suplantación, engaños y fraudes para obtener datos o dinero.',malware:'Software malicioso: troyanos, botnets, spyware y amenazas similares.',vulnerability:'Vulnerabilidades identificadas por CVE/CVSS, fallos de seguridad y exploits.',cloud:'Incidentes y fallos de configuración en servicios cloud, contenedores y almacenamiento expuesto.',attack:'Otros ciberataques no incluidos en las categorías anteriores.'};
- makeChart('categoryChart','bar',{labels:categoryKeys.map(catName),datasets:[{data:categoryValues,backgroundColor:palette,borderRadius:5}]},{indexAxis:'y',plugins:{legend:{display:false},tooltip:{enabled:true,callbacks:{label(ctx){const n=ctx.raw||0,pct=categoryTotal?(n/categoryTotal*100).toFixed(1):'0.0';return `${n.toLocaleString('es-ES')} publicaciones (${pct}%)`},afterLabel(ctx){return categoryInfo[categoryKeys[ctx.dataIndex]]||''},afterBody(items){const key=categoryKeys[items[0]?.dataIndex];return state.news.filter(n=>classify(n.title)===key).slice(0,3).map(n=>'Ejemplo: '+n.title)}}}},scales:{x:{beginAtZero:true,ticks:{color:'#8fa5bd',precision:0},grid:{color:'#1b2b40'}},y:{ticks:{color:'#a9bdd3',font:{size:9}},grid:{display:false}}}});
+ renderTopics();
  const criticalCount=state.cves.filter(v=>v.severity==='CRITICAL').length;const highCount=state.cves.filter(v=>v.severity==='HIGH').length;$('critical-count').textContent=criticalCount.toLocaleString('es-ES');$('high-count').textContent=highCount.toLocaleString('es-ES');
 }
 function initMap(){if(state.map)return;state.map=L.map('map',{worldCopyJump:true,scrollWheelZoom:false}).setView([22,0],2);L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:6,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(state.map);loadCountryShapes()}
