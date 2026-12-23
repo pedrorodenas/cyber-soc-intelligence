@@ -148,7 +148,7 @@ function incibeSeverity(a){
 }
 function renderIncibe(){
  const feed=$('incibe-feed'),items=state.incibe.filter(a=>inSelectedPeriod(a.date)).slice(0,15);
- $('incibe-tag').textContent=items.length+' ALERTAS';
+ $('incibe-tag').textContent=items.length+' AVISOS';
  feed.innerHTML=items.map(a=>{
   const title=a.title||'Aviso de seguridad';
   const url=/^https?:\/\//i.test(a.link||'')?a.link:'https://www.incibe.es/incibe-cert/alerta-temprana/avisos';
