@@ -66,9 +66,33 @@ jobs:
                   else:
                       path.write_text(json.dumps({"_error": "Fuente temporalmente no disponible; no hay copia previa."}), encoding="utf-8")
 
-          # INCIBE-CERT publica avisos de seguridad mediante RSS.
+          # INCIBE-CERT publica avisos mediante el RSS oficial.
+          # Se acumulan los registros recibidos para que el selector de periodo
+          # no pierda avisos cuando el RSS solo devuelve una ventana reciente.
           import xml.etree.ElementTree as ET
+          from email.utils import parsedate_to_datetime
+          from datetime import datetime, timezone
           path = pathlib.Path("data/incibe.json")
+          old_items = {}
+          if path.exists():
+              try:
+                  old_payload = json.loads(path.read_text(encoding="utf-8"))
+                  old_items = {x.get("link"): x for x in old_payload.get("items", []) if x.get("link")}
+              except Exception:
+                  old_items = {}
+          def incibe_date(value):
+              if not value:
+                  return None
+              try:
+                  parsed = parsedate_to_datetime(value)
+              except Exception:
+                  try:
+                      parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+                  except Exception:
+                      return None
+              if parsed.tzinfo is None:
+                  parsed = parsed.replace(tzinfo=timezone.utc)
+              return parsed.astimezone(timezone.utc)
           success = False
           for attempt in range(4):
               try:
@@ -83,29 +107,46 @@ jobs:
                       def field(name):
                           el = node.find(name)
                           return (el.text or "").strip() if el is not None else ""
+                      raw_date = field("pubDate") or ((node.find("{http://purl.org/dc/elements/1.1/}date").text or "").strip() if node.find("{http://purl.org/dc/elements/1.1/}date") is not None else "")
+                      parsed = incibe_date(raw_date)
                       items.append({
                           "title": field("title"),
                           "link": field("link"),
                           "description": field("description") or ((node.find("{http://purl.org/rss/1.0/modules/content/}encoded").text or "").strip() if node.find("{http://purl.org/rss/1.0/modules/content/}encoded") is not None else ""),
-                          "date": field("pubDate") or ((node.find("{http://purl.org/dc/elements/1.1/}date").text or "").strip() if node.find("{http://purl.org/dc/elements/1.1/}date") is not None else "")
+                          "date": parsed.isoformat() if parsed else raw_date
                       })
-                  # Atom fallback
                   if not items:
                       ns = {"a": "http://www.w3.org/2005/Atom"}
                       for node in root.findall(".//a:entry", ns):
                           title = node.find("a:title", ns)
-                          link = node.find("a:link[@rel='alternate']", ns) or node.find("a:link", ns)
-                          summary = node.find("a:summary", ns) or node.find("a:content", ns)
-                          updated = node.find("a:updated", ns) or node.find("a:published", ns)
+                          link = node.find("a:link[@rel='alternate']", ns)
+                          if link is None:
+                              link = node.find("a:link", ns)
+                          summary = node.find("a:summary", ns)
+                          if summary is None:
+                              summary = node.find("a:content", ns)
+                          updated = node.find("a:updated", ns)
+                          if updated is None:
+                              updated = node.find("a:published", ns)
+                          raw_date = updated.text.strip() if updated is not None and updated.text else ""
+                          parsed = incibe_date(raw_date)
                           items.append({
                               "title": title.text.strip() if title is not None and title.text else "",
                               "link": link.attrib.get("href", "") if link is not None else "",
                               "description": summary.text.strip() if summary is not None and summary.text else "",
-                              "date": updated.text.strip() if updated is not None and updated.text else ""
+                              "date": parsed.isoformat() if parsed else raw_date
                           })
-                  payload = {"items": items, "updated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+                  if not items:
+                      raise ValueError("El RSS oficial no contiene avisos reconocibles")
+                  merged = dict(old_items)
+                  for item in items:
+                      if item.get("link"):
+                          merged[item["link"]] = item
+                  combined = list(merged.values())
+                  combined.sort(key=lambda x: incibe_date(x.get("date", "")) or datetime.min.replace(tzinfo=timezone.utc), reverse=True)
+                  payload = {"items": combined, "updated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "source": "https://www.incibe.es/incibe-cert/alerta-temprana/avisos/feed"}
                   path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
-                  print(f"incibe.json: OK ({len(items)} alertas)")
+                  print(f"incibe.json: OK ({len(items)} avisos RSS; {len(combined)} acumulados)")
                   success = True
                   break
               except urllib.error.HTTPError as exc:
@@ -204,7 +245,7 @@ jobs:
                   return parsed.timestamp() if parsed else 0
               entries.sort(key=sort_date, reverse=True)
               output = []
-              for item in entries[:15]:
+              for item in entries:
                   title = item["title"]
                   import re, html
                   description = html.unescape(re.sub(r"<[^>]+>", " ", (item.get("description") or "")))
@@ -241,9 +282,22 @@ jobs:
                       "link": item["link"],
                       "date": date_iso
                   })
-              payload = {"items": output, "updated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "source": feed_url}
+              # Fusiona los avisos nuevos con el histórico ya capturado. El RSS
+              # puede limitar su ventana; conservamos 90 días para cubrir el selector.
+              merged = dict(old_items)
+              for item in output:
+                  if item.get("link"):
+                      merged[item["link"]] = item
+              cutoff = datetime.now(timezone.utc).timestamp() - 90 * 86400
+              retained = []
+              for item in merged.values():
+                  parsed = parsed_date(item.get("date", ""))
+                  if parsed is None or parsed.timestamp() >= cutoff:
+                      retained.append(item)
+              retained.sort(key=sort_date, reverse=True)
+              payload = {"items": retained, "updated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "source": feed_url}
               path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
-              print(f"cert_eu.json: OK ({len(output)} avisos; {sum(1 for x in output if x['translation_status']=='traducido')} traducidos)")
+              print(f"cert_eu.json: OK ({len(output)} avisos RSS; {len(retained)} acumulados; {sum(1 for x in retained if x['translation_status']=='traducido')} traducidos)")
           except Exception as exc:
               if path.exists() and path.stat().st_size:
                   print("cert_eu.json: se conserva la última copia disponible; " + str(exc))
@@ -251,70 +305,71 @@ jobs:
                   path.write_text(json.dumps({"_error": "CERT-EU RSS: " + str(exc), "items": []}, ensure_ascii=False), encoding="utf-8")
                   print("cert_eu.json: ERROR - " + str(exc))
 
-          # brechas.es publica un RSS con avisos recientes. Se transforma a JSON
-          # para que GitHub Pages lo sirva desde el mismo dominio y evitar CORS.
-          import xml.etree.ElementTree as ET
+          # brechas.es mantiene el registro completo en /brechas/ y publica su índice JSON.
+          # Se consume el índice de datos de esa página (no el RSS, que solo incluye 20 fichas).
+          from urllib.parse import quote
           path = pathlib.Path("data/brechas.json")
           success = False
           for attempt in range(4):
               try:
-                  req = urllib.request.Request("https://brechas.es/rss.xml", headers={
+                  source_url = "https://brechas.es/datos/registro.json"
+                  req = urllib.request.Request(source_url, headers={
                       "User-Agent": "Mozilla/5.0 (compatible; CyberSOCIntelligence/1.0; +https://github.com/pedrorodenas/cyber-soc-intelligence)",
-                      "Accept": "application/rss+xml, application/xml, text/xml"
+                      "Accept": "application/json"
                   })
                   with urllib.request.urlopen(req, timeout=60) as response:
-                      root = ET.fromstring(response.read())
+                      raw = json.loads(response.read().decode("utf-8"))
+                  entities = raw.get("e", [])
+                  records = raw.get("b", [])
+                  risk_names = ["Muy alto", "Alto", "Medio", "Bajo"]
                   items = []
-                  for node in root.findall(".//item"):
-                      def field(name):
-                          el = node.find(name)
-                          return (el.text or "").strip() if el is not None else ""
+                  for record in records:
+                      if len(record) < 4:
+                          continue
+                      entity_index, date_value, risk_index, summary = record[:4]
+                      if not isinstance(entity_index, int) or entity_index < 0 or entity_index >= len(entities):
+                          continue
+                      entity = entities[entity_index]
+                      company_id = str(entity[0])
+                      company_name = str(entity[1])
+                      sector = str(entity[6]) if len(entity) > 6 else ""
+                      risk = risk_names[risk_index] if isinstance(risk_index, int) and 0 <= risk_index < len(risk_names) else ""
+                      date_value = str(date_value)
+                      slug = company_id + "-" + date_value
                       items.append({
-                          "title": field("title"),
-                          "link": field("link"),
-                          "description": field("description"),
-                          "date": field("pubDate"),
-                          "company": field("author"),
-                          "risk": field("category")
+                          "title": company_name,
+                          "link": "https://brechas.es/brecha/" + quote(slug, safe="-"),
+                          "description": str(summary or ""),
+                          "date": date_value,
+                          "company": company_name,
+                          "risk": "Riesgo " + risk.lower() if risk else "",
+                          "sector": sector
                       })
-                  # Atom fallback
                   if not items:
-                      ns = {"a": "http://www.w3.org/2005/Atom"}
-                      for node in root.findall(".//a:entry", ns):
-                          title = node.find("a:title", ns)
-                          link = node.find("a:link", ns)
-                          summary = node.find("a:summary", ns) or node.find("a:content", ns)
-                          updated = node.find("a:updated", ns)
-                          items.append({
-                              "title": title.text.strip() if title is not None and title.text else "",
-                              "link": link.attrib.get("href", "") if link is not None else "",
-                              "description": summary.text.strip() if summary is not None and summary.text else "",
-                              "date": updated.text.strip() if updated is not None and updated.text else "",
-                              "company": "",
-                              "risk": ""
-                          })
-                  payload = {"items": items, "updated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+                      raise ValueError("El índice JSON no contiene registros reconocibles")
+                  items.sort(key=lambda x: x.get("date", ""), reverse=True)
+                  payload = {"items": items, "updated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "source": source_url, "page": "https://brechas.es/brechas/"}
                   path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
-                  print(f"brechas.json: OK ({len(items)} registros)")
+                  print(f"brechas.json: OK ({len(items)} registros completos desde {source_url})")
                   success = True
                   break
               except urllib.error.HTTPError as exc:
-                  print(f"brechas.es RSS: HTTP {exc.code}, intento {attempt + 1}/4")
+                  print(f"brechas.es JSON: HTTP {exc.code}, intento {attempt + 1}/4")
                   if exc.code != 429 and exc.code < 500:
                       break
                   if attempt < 3:
                       time.sleep(30 * (2 ** attempt))
               except Exception as exc:
-                  print(f"brechas.es RSS: {exc}, intento {attempt + 1}/4")
+                  print(f"brechas.es JSON: {exc}, intento {attempt + 1}/4")
                   if attempt < 3:
                       time.sleep(15 * (2 ** attempt))
           if not success:
               if path.exists() and path.stat().st_size:
                   print("brechas.json: se conserva la última copia válida")
               else:
-                  path.write_text(json.dumps({"_error": "RSS temporalmente no disponible; no hay copia previa."}), encoding="utf-8")
+                  path.write_text(json.dumps({"_error": "Índice JSON de brechas.es temporalmente no disponible; no hay copia previa."}), encoding="utf-8")
           PY
-      - name: Save feed snapshots
+- name: Save feed snapshots
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
