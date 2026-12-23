@@ -33,19 +33,26 @@ jobs:
           import json, pathlib, time, urllib.request, urllib.error
           feeds = {
             "kev.json": "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json",
-            "gdelt.json": "https://api.gdeltproject.org/api/v2/doc/doc?query=%28cybersecurity%20OR%20%22cyber%20attack%22%20OR%20ransomware%20OR%20%22data%20breach%22%20OR%20phishing%20OR%20malware%20OR%20vulnerability%29&mode=ArtList&format=json&maxrecords=250&sort=HybridRel&timespan=365d"
+            "gdelt.json": "https://api.gdeltproject.org/api/v2/doc/doc?query=%28cybersecurity%20OR%20%22cyber%20attack%22%20OR%20ransomware%20OR%20%22data%20breach%22%20OR%20phishing%20OR%20malware%20OR%20vulnerability%29&mode=ArtList&format=json&maxrecords=250&sort=DateDesc&timespan=30d"
           }
           for filename, url in feeds.items():
               path = pathlib.Path("data") / filename
               success = False
-              for attempt in range(4):
+              for attempt in range(5):
                   try:
                       req = urllib.request.Request(url, headers={
                           "User-Agent": "Mozilla/5.0 (compatible; CyberSOCIntelligence/1.0; +https://github.com/pedrorodenas/cyber-soc-intelligence)",
                           "Accept": "application/json"
                       })
                       with urllib.request.urlopen(req, timeout=60) as response:
-                          payload = json.loads(response.read().decode("utf-8"))
+                          raw = response.read().decode("utf-8")
+                      if filename == "gdelt.json" and not raw.lstrip().startswith("{"):
+                          raise ValueError("GDELT devolvió una respuesta no JSON; posible limitación temporal")
+                      payload = json.loads(raw)
+                      if filename == "gdelt.json":
+                          payload["updated"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+                          if not isinstance(payload.get("articles"), list):
+                              raise ValueError("GDELT no devolvió una lista de artículos")
                       path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
                       print(f"{filename}: OK")
                       success = True
@@ -54,12 +61,20 @@ jobs:
                       print(f"{filename}: HTTP {exc.code}, intento {attempt + 1}/4")
                       if exc.code != 429 and exc.code < 500:
                           break
-                      if attempt < 3:
-                          time.sleep(30 * (2 ** attempt))
+                      if attempt < 4:
+                          retry_after = exc.headers.get("Retry-After")
+                          try:
+                              delay = int(retry_after) if retry_after else min(600, 60 * (2 ** attempt))
+                          except (TypeError, ValueError):
+                              delay = min(600, 60 * (2 ** attempt))
+                          print(f"{filename}: esperando {delay}s antes de reintentar")
+                          time.sleep(delay)
                   except Exception as exc:
                       print(f"{filename}: {exc}, intento {attempt + 1}/4")
-                      if attempt < 3:
-                          time.sleep(15 * (2 ** attempt))
+                      if attempt < 4:
+                          delay = min(600, 60 * (2 ** attempt))
+                          print(f"{filename}: esperando {delay}s antes de reintentar")
+                          time.sleep(delay)
               if not success:
                   if path.exists() and path.stat().st_size:
                       print(f"{filename}: se conserva la última copia válida")
