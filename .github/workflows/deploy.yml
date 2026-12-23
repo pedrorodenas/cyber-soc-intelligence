@@ -320,7 +320,23 @@ jobs:
           git add data/kev.json data/gdelt.json data/brechas.json data/incibe.json data/cert_eu.json
           if ! git diff --cached --quiet; then
             git commit -m "Update OSINT feed snapshots [skip ci]"
-            git push
+            # Otro proceso puede haber actualizado main mientras se descargaban
+            # las fuentes. Rebasamos el snapshot sobre la última versión remota
+            # y reintentamos el push si aparece una nueva carrera.
+            for attempt in 1 2 3; do
+              git fetch origin main
+              git rebase -X theirs origin/main
+              if git push origin HEAD:main; then
+                echo "Snapshots publicados correctamente."
+                break
+              fi
+              if [ "$attempt" -eq 3 ]; then
+                echo "No se pudieron publicar los snapshots tras 3 intentos."
+                exit 1
+              fi
+              echo "La rama main ha cambiado; se reintentará la sincronización."
+              sleep 5
+            done
           fi
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
