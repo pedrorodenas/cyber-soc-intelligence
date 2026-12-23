@@ -102,6 +102,7 @@ function catName(c){return({ransomware:'Ransomware',breach:'Brechas',phishing:'P
 function roughSeverity(t){t=(t||'').toLowerCase();if(/critical|zero.?day|massive|millions|nation.?state|ransomware|exfiltrat|hospital|government|infrastructure/.test(t))return'CRÍTICA';if(/breach|leak|attack|hack|malware|phishing|expos/.test(t))return'ALTA';return'MEDIA'}
 function badge(s){return s==='CRÍTICA'?'critical':s==='ALTA'?'high':s==='MEDIA'?'medium':'low'}
 function renderNews(){
+ // Comparte state.news con renderMap(): ambas vistas consumen el mismo snapshot GDELT.
  const feed=$('news-feed'),filter=$('category').value;
  const arr=state.news.filter(n=>filter==='all'||classify(n.title||'')===filter)
   .sort((x,y)=>(dateValue(y.date)?.getTime()||0)-(dateValue(x.date)?.getTime()||0));
