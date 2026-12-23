@@ -56,13 +56,13 @@ button,select{font:inherit}.shell{max-width:1600px;margin:auto;padding:22px}.top
 </section>
 <footer class="footer"><span>Cyber SOC Intelligence · Kup Consultores · OSINT</span><span>Fuentes: INCIBE-CERT · CERT-EU · CISA KEV · NVD/NIST · ENISA · GDELT · brechas.es · OpenStreetMap</span></footer>
 </div>
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script async src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" onload="if(window.registerSeverityPlugin)registerSeverityPlugin();if(window.renderCharts){renderCharts();renderCve15Chart()}" onerror="console.warn('Chart.js no disponible; se omiten los gráficos')"></script>
+<script async src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" onload="if(window.renderMap)renderMap()" onerror="console.warn('Leaflet no disponible; se omite el mapa')"></script>
 <script>
 const $=id=>document.getElementById(id);
 const state={news:[],cves:[],cves15:[],cveTotal:0,kev:[],breaches:[],incibe:[],certEu:[],map:null,markers:[],countryLayer:null,countryGeoJson:null,charts:{},sourceStatus:{}};
 const palette=['#47d7e8','#528bff','#ff647c','#ffb454','#a78bfa','#4bd6a0'];
-Chart.register({id:'severityCenterTotal',afterDraw(chart){if(chart.canvas.id!=='severityChart')return;const values=chart.data.datasets[0]?.data||[];const total=state.cveTotal||values.reduce((sum,value)=>sum+(Number(value)||0),0);const area=chart.chartArea;if(!area)return;const x=(area.left+area.right)/2,y=(area.top+area.bottom)/2;const ctx=chart.ctx;ctx.save();ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#e7f0fb';ctx.font='800 27px Manrope, sans-serif';ctx.fillText(total>2000?'+2000':total.toLocaleString('es-ES'),x,y-7);ctx.fillStyle='#91a5bd';ctx.font='10px Manrope, sans-serif';ctx.fillText('VULNERABILIDADES',x,y+17);ctx.restore();}});
+let severityPluginRegistered=false;function registerSeverityPlugin(){if(!window.Chart||severityPluginRegistered)return;Chart.register({id:'severityCenterTotal',afterDraw(chart){if(chart.canvas.id!=='severityChart')return;const values=chart.data.datasets[0]?.data||[];const total=state.cveTotal||values.reduce((sum,value)=>sum+(Number(value)||0),0);const area=chart.chartArea;if(!area)return;const x=(area.left+area.right)/2,y=(area.top+area.bottom)/2;const ctx=chart.ctx;ctx.save();ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#e7f0fb';ctx.font='800 27px Manrope, sans-serif';ctx.fillText(total>2000?'+2000':total.toLocaleString('es-ES'),x,y-7);ctx.fillStyle='#91a5bd';ctx.font='10px Manrope, sans-serif';ctx.fillText('VULNERABILIDADES',x,y+17);ctx.restore();}});severityPluginRegistered=true}registerSeverityPlugin();
 const countryCoords={
  US:[39.8,-98.6],GB:[55.4,-3.4],ES:[40.2,-3.7],FR:[46.2,2.2],DE:[51.2,10.4],IT:[42.8,12.8],NL:[52.1,5.3],BE:[50.5,4.5],CA:[56.1,-106.3],AU:[-25.3,133.8],JP:[36.2,138.2],CN:[35.9,104.2],IN:[20.6,78.9],BR:[-10.8,-52.9],RU:[61.5,105.3],UA:[48.4,31.2],PL:[51.9,19.1],SE:[60.1,18.6],NO:[60.5,8.5],CH:[46.8,8.2],IE:[53.1,-8],SG:[1.35,103.8],KR:[36.5,127.9],TW:[23.7,121],IL:[31.0,34.8],TR:[39,35],MX:[23.6,-102.5],AR:[-38.4,-63.6],ZA:[-29,24],NZ:[-40.9,174.9],PT:[39.4,-8.2],DK:[56,9.5],FI:[64,26],AT:[47.5,14.5],CZ:[49.8,15.5],RO:[45.9,24.9],GR:[39.1,21.8],HK:[22.3,114.2],AE:[24,54],SA:[24,45],ID:[-2,118],TH:[15,101],MY:[4,102],PH:[12.9,122],VN:[16,108],NG:[9,8],KE:[0.2,37.9],EG:[26.8,30.8]
 };
@@ -179,7 +179,7 @@ function renderCves(){
   return '<div class="item"><a class="item-title" href="https://nvd.nist.gov/vuln/detail/'+encodeURIComponent(v.id)+'" target="_blank" rel="noopener noreferrer">'+esc(v.id)+(score!==null?' · CVSS '+score.toFixed(1):'')+'</a><div class="meta"><span>Modificada: '+esc((v.lastModified||v.published||'').slice(0,10))+'</span><span class="pill '+severity.css+'">'+severity.label+'</span></div><div class="source-desc">'+esc((v.description||'').slice(0,150))+((v.description||'').length>150?'…':'')+'</div></div>';
  }).join('')||'<div class="empty">NVD no ha devuelto CVE en este periodo o la consulta ha fallado.</div>';
 }
-function makeChart(id,type,data,options={}){if(state.charts[id])state.charts[id].destroy();state.charts[id]=new Chart($(id),{type,data,options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{color:'#a9bdd3',font:{family:'Manrope',size:10},boxWidth:9}}},scales:type==='doughnut'?{}:{x:{ticks:{color:'#8fa5bd',font:{size:9}},grid:{color:'#1b2b40'}},y:{beginAtZero:true,ticks:{color:'#8fa5bd',precision:0,font:{size:9}},grid:{color:'#1b2b40'}}},...options}})}
+function makeChart(id,type,data,options={}){if(!window.Chart)return;if(state.charts[id])state.charts[id].destroy();state.charts[id]=new Chart($(id),{type,data,options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{color:'#a9bdd3',font:{family:'Manrope',size:10},boxWidth:9}}},scales:type==='doughnut'?{}:{x:{ticks:{color:'#8fa5bd',font:{size:9}},grid:{color:'#1b2b40'}},y:{beginAtZero:true,ticks:{color:'#8fa5bd',precision:0,font:{size:9}},grid:{color:'#1b2b40'}}},...options}})}
 function renderCve15Chart(){
  const now=new Date(),end=new Date(now);end.setHours(0,0,0,0);
  const start=new Date(end);start.setDate(start.getDate()-14);
@@ -215,7 +215,7 @@ function renderCharts(){
  renderTopics();
  const criticalCount=state.cves.filter(v=>v.severity==='CRITICAL').length;const highCount=state.cves.filter(v=>v.severity==='HIGH').length;$('critical-count').textContent=criticalCount.toLocaleString('es-ES');$('high-count').textContent=highCount.toLocaleString('es-ES');
 }
-function initMap(){if(state.map)return;state.map=L.map('map',{worldCopyJump:true,scrollWheelZoom:false}).setView([22,0],2);L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:6,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(state.map);loadCountryShapes()}
+function initMap(){if(!window.L)return;if(state.map)return;state.map=L.map('map',{worldCopyJump:true,scrollWheelZoom:false}).setView([22,0],2);L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:6,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(state.map);loadCountryShapes()}
 const countryNames={Argentina:'AR',Australia:'AU',Canada:'CA',China:'CN',France:'FR',India:'IN',Israel:'IL',Japan:'JP',Malaysia:'MY',Romania:'RO',Russia:'RU',Singapore:'SG','South Africa':'ZA','South Korea':'KR',Turkey:'TR','United Kingdom':'GB','United States':'US',Vietnam:'VN'};
 function countryCode(value){const raw=(value||'').trim();return countryCoords[raw.toUpperCase()]?raw.toUpperCase():(countryNames[raw]||'')}
 function featureCountryCode(feature){const p=feature.properties||{},code=p['ISO3166-1-Alpha-2']||p.ISO_A2||p.iso_a2||'';if(code&&code!=='-99')return String(code).toUpperCase();return countryCode(p.ADMIN||p.name||p.NAME||'')}
