@@ -119,7 +119,7 @@ function buildTickerItems(){
  const events=[],vulnerabilities=[];
  const add=(target,id,date,title,severity,category,categoryKey,url)=>{
   const level=tickerSeverity(severity);if(!level||!tickerToday(date)||!title)return;
-  target.push({id:String(id||url||title),date:dateValue(date),title:String(title).replace(/<[^>]*>/g,' ').replace(/\\s+/g,' ').trim(),severity:level.label,css:level.css,category,categoryKey,url:/^https?:\\/\\//i.test(url||'')?url:'#'});
+  target.push({id:String(id||url||title),date:dateValue(date),title:String(title).replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim(),severity:level.label,css:level.css,category,categoryKey,url:/^https?:\/\//i.test(url||'')?url:'#'});
  };
  state.news.forEach(n=>add(events,'gdelt:'+n.url,n.date,n.title_es||n.title,roughSeverity(n.title||''),catName(classify(n.title_es||n.title||'')),classify(n.title_es||n.title||''),n.url));
  state.breaches.forEach(b=>{const level=breachSeverity(b);add(events,'breach:'+(b.link||b.company||b.title),b.date,breachHeadline(b),level.label,'Brechas','breach',b.link)});
