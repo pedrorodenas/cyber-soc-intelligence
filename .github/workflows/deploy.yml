@@ -32,11 +32,11 @@ jobs:
           python - <<'PY'
           import json, pathlib, time, urllib.request, urllib.error
           from urllib.parse import quote
-          def translate_es(text_value):
+          def translate_es(text_value, source_lang="en"):
               if not text_value:
                   return ""
-              query = quote(str(text_value)[:900])
-              url = "https://api.mymemory.translated.net/get?q=" + query + "&langpair=auto|es"
+              query = quote(str(text_value)[:650])
+              url = "https://api.mymemory.translated.net/get?q=" + query + "&langpair=" + source_lang + "|es"
               req = urllib.request.Request(url, headers={"User-Agent": "CyberSOCIntelligence/1.0"})
               with urllib.request.urlopen(req, timeout=25) as response:
                   result = json.loads(response.read().decode("utf-8"))
@@ -79,7 +79,8 @@ jobs:
                                   article["translation_status"] = "traducido"
                               else:
                                   try:
-                                      article["title_es"] = translate_es(original)
+                                      lang_codes = {"English":"en","Italian":"it","German":"de","French":"fr","Spanish":"es","Portuguese":"pt","Dutch":"nl","Japanese":"ja","Chinese":"zh-CN","Korean":"ko","Russian":"ru","Polish":"pl","Swedish":"sv","Norwegian":"no","Danish":"da","Finnish":"fi"}
+                                      article["title_es"] = translate_es(original, lang_codes.get(article.get("language", "English"), "en"))
                                       article["translation_status"] = "traducido"
                                       translated_count += 1
                                       time.sleep(0.25)
