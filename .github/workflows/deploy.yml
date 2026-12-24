@@ -31,9 +31,22 @@ jobs:
           mkdir -p data
           python - <<'PY'
           import json, pathlib, time, urllib.request, urllib.error
+          from urllib.parse import quote
+          def translate_es(text_value):
+              if not text_value:
+                  return ""
+              query = quote(str(text_value)[:900])
+              url = "https://api.mymemory.translated.net/get?q=" + query + "&langpair=auto|es"
+              req = urllib.request.Request(url, headers={"User-Agent": "CyberSOCIntelligence/1.0"})
+              with urllib.request.urlopen(req, timeout=25) as response:
+                  result = json.loads(response.read().decode("utf-8"))
+              translated = result.get("responseData", {}).get("translatedText", "")
+              if result.get("responseStatus") != 200 or not translated:
+                  raise ValueError("Servicio de traducción sin resultado válido")
+              return translated.strip()
           feeds = {
             "kev.json": "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json",
-            "gdelt.json": "https://api.gdeltproject.org/api/v2/doc/doc?query=%28cybersecurity%20OR%20%22cyber%20attack%22%20OR%20ransomware%20OR%20%22data%20breach%22%20OR%20phishing%20OR%20malware%20OR%20vulnerability%29&mode=ArtList&format=json&maxrecords=250&sort=DateDesc&timespan=30d"
+            "gdelt.json": "https://api.gdeltproject.org/api/v2/doc/doc?query=%28cybersecurity%20OR%20%22cyber%20security%22%20OR%20%22information%20security%22%20OR%20%22cyber%20attack%22%20OR%20ransomware%20OR%20%22data%20breach%22%20OR%20phishing%20OR%20malware%20OR%20vulnerability%20OR%20%22zero-day%22%20OR%20%22software%20vulnerability%22%20OR%20%22cloud%20computing%22%20OR%20%22artificial%20intelligence%22%20OR%20software%20OR%20hardware%20OR%20semiconductor%20OR%20%22information%20technology%22%29&mode=ArtList&format=json&maxrecords=250&sort=DateDesc&timespan=30d"
           }
           for filename, url in feeds.items():
               path = pathlib.Path("data") / filename
@@ -50,6 +63,31 @@ jobs:
                           raise ValueError("GDELT devolvió una respuesta no JSON; posible limitación temporal")
                       payload = json.loads(raw)
                       if filename == "gdelt.json":
+                          old_translations = {}
+                          if path.exists():
+                              try:
+                                  old_payload = json.loads(path.read_text(encoding="utf-8"))
+                                  old_translations = {x.get("url"): x.get("title_es") for x in old_payload.get("articles", []) if x.get("url") and x.get("title_es")}
+                              except Exception:
+                                  old_translations = {}
+                          translated_count = 0
+                          for article in payload.get("articles", []):
+                              original = article.get("title", "")
+                              cached = old_translations.get(article.get("url"))
+                              if cached:
+                                  article["title_es"] = cached
+                                  article["translation_status"] = "traducido"
+                              else:
+                                  try:
+                                      article["title_es"] = translate_es(original)
+                                      article["translation_status"] = "traducido"
+                                      translated_count += 1
+                                      time.sleep(0.25)
+                                  except Exception as translation_error:
+                                      article["title_es"] = original
+                                      article["translation_status"] = "original"
+                                      print("GDELT: traducción pendiente: " + str(translation_error))
+                          print(f"GDELT: {translated_count} titulares traducidos")
                           payload["updated"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
                           if not isinstance(payload.get("articles"), list):
                               raise ValueError("GDELT no devolvió una lista de artículos")
@@ -90,6 +128,13 @@ jobs:
           nvd_end = datetime.now(timezone.utc)
           nvd_start = nvd_end - timedelta(days=30)
           nvd_items = []
+          old_nvd_translations = {}
+          if nvd_path.exists():
+              try:
+                  old_nvd = json.loads(nvd_path.read_text(encoding="utf-8"))
+                  old_nvd_translations = {x.get("id"): x.get("description_es") for x in old_nvd.get("vulnerabilities", []) if x.get("id") and x.get("description_es")}
+              except Exception:
+                  old_nvd_translations = {}
           nvd_total = 0
           page_size = 2000
           start_index = 0
@@ -141,11 +186,20 @@ jobs:
                       has_patch = any("patch" in [str(tag).lower() for tag in ref.get("tags", [])] for ref in references)
                       descriptions = cve.get("descriptions", [])
                       description = next((d.get("value", "") for d in descriptions if d.get("lang") == "en"), descriptions[0].get("value", "") if descriptions else "")
+                      cve_id = cve.get("id", "")
+                      description_es = old_nvd_translations.get(cve_id, "")
+                      if not description_es:
+                          try:
+                              description_es = translate_es(description)
+                              time.sleep(0.25)
+                          except Exception as translation_error:
+                              print("NVD " + cve_id + ": traducción pendiente: " + str(translation_error))
                       nvd_items.append({
-                          "id": cve.get("id", ""),
+                          "id": cve_id,
                           "published": cve.get("published", ""),
                           "lastModified": cve.get("lastModified", ""),
                           "description": description,
+                          "description_es": description_es,
                           "cvss": score,
                           "severity": severity or "UNKNOWN",
                           "hasPatch": has_patch
