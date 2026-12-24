@@ -31,7 +31,7 @@ jobs:
           mkdir -p data
           python - <<'PY'
           import json, pathlib, time, urllib.request, urllib.error
-          from urllib.parse import quote
+          from urllib.parse import quote, urlsplit
           def translate_es(text_value, source_lang="en"):
               if not text_value:
                   return ""
@@ -67,28 +67,64 @@ jobs:
                           if path.exists():
                               try:
                                   old_payload = json.loads(path.read_text(encoding="utf-8"))
-                                  old_translations = {x.get("url"): x.get("title_es") for x in old_payload.get("articles", []) if x.get("url") and x.get("title_es")}
+                                  for old_article in old_payload.get("articles", []):
+                                      if old_article.get("url"):
+                                          old_translations[old_article.get("url")] = (old_article.get("title_es", ""), old_article.get("title_en", ""))
                               except Exception:
                                   old_translations = {}
+                          lang_codes = {"English":"en","Italian":"it","German":"de","French":"fr","Spanish":"es","Portuguese":"pt","Dutch":"nl","Japanese":"ja","Chinese":"zh-CN","Korean":"ko","Russian":"ru","Polish":"pl","Swedish":"sv","Norwegian":"no","Danish":"da","Finnish":"fi"}
                           translated_count = 0
                           for article in payload.get("articles", []):
-                              original = article.get("title", "")
+                              original = article.get("title", "").strip()
+                              source_lang = lang_codes.get(article.get("language", "English"), "en")
                               cached = old_translations.get(article.get("url"))
-                              if cached:
-                                  article["title_es"] = cached
+                              if cached and (cached[0] or cached[1]):
+                                  article["title_es"], article["title_en"] = cached
+                                  article["translation_status"] = "traducido" if cached[0] else "english_fallback"
+                                  continue
+                              if source_lang == "es":
+                                  article["title_es"], article["title_en"], article["translation_status"] = original, "", "original_es"
+                                  continue
+                              if source_lang == "en":
+                                  article["title_es"], article["title_en"], article["translation_status"] = "", original, "english_fallback"
+                                  continue
+                              try:
+                                  article["title_es"] = translate_es(original, source_lang)
+                                  article["title_en"] = ""
                                   article["translation_status"] = "traducido"
-                              else:
+                                  translated_count += 1
+                                  time.sleep(0.25)
+                              except Exception as translation_error:
                                   try:
-                                      lang_codes = {"English":"en","Italian":"it","German":"de","French":"fr","Spanish":"es","Portuguese":"pt","Dutch":"nl","Japanese":"ja","Chinese":"zh-CN","Korean":"ko","Russian":"ru","Polish":"pl","Swedish":"sv","Norwegian":"no","Danish":"da","Finnish":"fi"}
-                                      article["title_es"] = translate_es(original, lang_codes.get(article.get("language", "English"), "en"))
-                                      article["translation_status"] = "traducido"
-                                      translated_count += 1
+                                      article["title_es"] = ""
+                                      article["title_en"] = translate_es(original, source_lang + "|en")
+                                      article["translation_status"] = "english_fallback"
                                       time.sleep(0.25)
-                                  except Exception as translation_error:
-                                      article["title_es"] = original
-                                      article["translation_status"] = "original"
-                                      print("GDELT: traducción pendiente: " + str(translation_error))
-                          print(f"GDELT: {translated_count} titulares traducidos")
+                                  except Exception:
+                                      article["title_es"], article["title_en"], article["translation_status"] = "", "", "pendiente"
+                                  print("GDELT: traducción ES no disponible para " + str(article.get("url", "")) + ": " + str(translation_error))
+                          import re, unicodedata
+                          def canonical_url(value):
+                              try:
+                                  parsed = urlsplit(value)
+                                  host = (parsed.hostname or "").lower()
+                                  if host.startswith("www."): host = host[4:]
+                                  return host + parsed.path.rstrip("/").lower()
+                              except Exception:
+                                  return str(value or "").lower().split("?")[0].split("#")[0].rstrip("/")
+                          def normalized_title(value):
+                              value = unicodedata.normalize("NFKD", str(value or "").lower())
+                              value = "".join(ch for ch in value if not unicodedata.combining(ch))
+                              return re.sub(r"[^a-z0-9]+", " ", value).strip()
+                          unique, seen_urls, seen_titles = [], set(), set()
+                          for article in sorted(payload.get("articles", []), key=lambda x: x.get("seendate", ""), reverse=True):
+                              url_key = canonical_url(article.get("url", ""))
+                              title_key = normalized_title(article.get("title_es") or article.get("title_en") or article.get("title"))
+                              if not url_key or not title_key or url_key in seen_urls or title_key in seen_titles:
+                                  continue
+                              seen_urls.add(url_key); seen_titles.add(title_key); unique.append(article)
+                          payload["articles"] = unique
+                          print(f"GDELT: {translated_count} titulares traducidos; {len(unique)} noticias únicas")
                           payload["updated"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
                           if not isinstance(payload.get("articles"), list):
                               raise ValueError("GDELT no devolvió una lista de artículos")
@@ -129,13 +165,6 @@ jobs:
           nvd_end = datetime.now(timezone.utc)
           nvd_start = nvd_end - timedelta(days=30)
           nvd_items = []
-          old_nvd_translations = {}
-          if nvd_path.exists():
-              try:
-                  old_nvd = json.loads(nvd_path.read_text(encoding="utf-8"))
-                  old_nvd_translations = {x.get("id"): x.get("description_es") for x in old_nvd.get("vulnerabilities", []) if x.get("id") and x.get("description_es")}
-              except Exception:
-                  old_nvd_translations = {}
           nvd_total = 0
           page_size = 2000
           start_index = 0
@@ -191,14 +220,16 @@ jobs:
                       references = cve.get("references", [])
                       has_patch = any("patch" in [str(tag).lower() for tag in ref.get("tags", [])] for ref in references)
                       descriptions = cve.get("descriptions", [])
-                      description = next((d.get("value", "") for d in descriptions if d.get("lang") == "en"), descriptions[0].get("value", "") if descriptions else "")
+                      description_entry = descriptions[0] if descriptions else {}
+                      description = description_entry.get("value", "")
+                      description_lang = description_entry.get("lang", "")
                       cve_id = cve.get("id", "")
                       nvd_items.append({
                           "id": cve_id,
                           "published": cve.get("published", ""),
                           "lastModified": cve.get("lastModified", ""),
                           "description": description,
-                          "description_es": old_nvd_translations.get(cve_id, ""),
+                          "description_lang": description_lang,
                           "cvss": score,
                           "cvssVersion": cvss_version,
                           "severity": severity or "UNKNOWN",
@@ -210,19 +241,7 @@ jobs:
                   start_index += page_size
                   time.sleep(7)
               nvd_items.sort(key=lambda x: x.get("published", ""), reverse=True)
-              translated_nvd = 0
-              for item in nvd_items:
-                  if translated_nvd >= 25:
-                      break
-                  if item.get("description_es"):
-                      continue
-                  try:
-                      item["description_es"] = translate_es(item.get("description", ""))
-                      translated_nvd += 1
-                      time.sleep(0.25)
-                  except Exception as translation_error:
-                      print("NVD " + item.get("id", "") + ": traducción pendiente: " + str(translation_error))
-              print(f"NVD: {translated_nvd} descripciones nuevas traducidas; el resto conserva caché o queda pendiente")
+              print("NVD: las descripciones se conservan en el idioma original facilitado por NVD")
               nvd_payload = {
                   "vulnerabilities": nvd_items,
                   "totalResults": nvd_total,
