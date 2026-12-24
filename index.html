@@ -81,6 +81,16 @@ function incidentRecords(){
   ...state.certEu.filter(x=>inSelectedPeriod(x.date)).map(x=>({date:x.date,title:x.title_es||x.title||'',description:x.description_es||x.description||'',source:'CERT-EU'}))
  ];
 }
+function incidentChartRecords(){
+ const start=new Date(periodStart());if($('period').value==='today')start.setDate(start.getDate()-1);
+ const end=new Date();
+ const inChartRange=value=>{const d=dateValue(value);return !!d&&d>=start&&d<=end};
+ return [
+  ...state.breaches.filter(x=>inChartRange(x.date)).map(x=>({date:x.date,title:x.title||x.company||'',description:x.description||'',source:'brechas.es'})),
+  ...state.incibe.filter(x=>inChartRange(x.date)).map(x=>({date:x.date,title:x.title||'',description:x.description||'',source:'INCIBE-CERT'})),
+  ...state.certEu.filter(x=>inChartRange(x.date)).map(x=>({date:x.date,title:x.title_es||x.title||'',description:x.description_es||x.description||'',source:'CERT-EU'}))
+ ];
+}
 function renderAnalyzedCount(){
  $('news-count').textContent=incidentRecords().length.toLocaleString('es-ES');
 }
@@ -216,7 +226,7 @@ function renderCves(){
 function makeChart(id,type,data,options={}){if(!window.Chart)return;if(state.charts[id])state.charts[id].destroy();state.charts[id]=new Chart($(id),{type,data,options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{color:'#a9bdd3',font:{family:'Manrope',size:10},boxWidth:9}}},scales:type==='doughnut'?{}:{x:{ticks:{color:'#8fa5bd',font:{size:9}},grid:{color:'#1b2b40'}},y:{beginAtZero:true,ticks:{color:'#8fa5bd',precision:0,font:{size:9}},grid:{color:'#1b2b40'}}},...options}})}
 function renderCve15Chart(){
  const now=new Date(),start=periodStart(),end=new Date(now);
- const first=new Date(start);first.setHours(0,0,0,0);
+ const first=new Date(start);first.setHours(0,0,0,0);if($('period').value==='today')first.setDate(first.getDate()-1);
  const counts={},labels=[];
  const severityKeys=['CRITICAL','HIGH','MEDIUM','LOW','UNKNOWN'];
  const severityLabels=['Crítica','Alta','Media','Baja','Sin CVSS'];
@@ -226,7 +236,7 @@ function renderCve15Chart(){
   counts[key]={CRITICAL:0,HIGH:0,MEDIUM:0,LOW:0,UNKNOWN:0};
   labels.push(String(d.getDate()).padStart(2,'0')+'/'+String(d.getMonth()+1).padStart(2,'0'));
  }
- state.cves.forEach(v=>{
+ (state.cvesChart||state.cves).forEach(v=>{
   const parsed=dateValue(v.published),key=parsed?localDateKey(parsed):String(v.published||'').slice(0,10);
   if(!key||!counts[key])return;
   const severity=severityKeys.includes(String(v.severity||'UNKNOWN').toUpperCase())?String(v.severity||'UNKNOWN').toUpperCase():'UNKNOWN';
@@ -265,7 +275,7 @@ function renderTopics(){
 function renderCharts(){
  const start=periodStart(),day=new Date(start);day.setHours(0,0,0,0);const today=new Date();today.setHours(0,0,0,0);const counts={};
  for(const d=new Date(day);d<=today;d.setDate(d.getDate()+1))counts[localDateKey(d)]=0;
- incidentRecords().forEach(item=>{const parsed=dateValue(item.date),key=parsed?localDateKey(parsed):null;if(key&&counts[key]!==undefined)counts[key]++});
+ incidentChartRecords().forEach(item=>{const parsed=dateValue(item.date),key=parsed?localDateKey(parsed):null;if(key&&counts[key]!==undefined)counts[key]++});
  makeChart('trendChart','line',{labels:Object.keys(counts).map(x=>x.slice(8,10)+'/'+x.slice(5,7)),datasets:[{label:'Incidencias',data:Object.values(counts),borderColor:'#47d7e8',backgroundColor:'#47d7e822',fill:true,tension:.35,pointRadius:2}]},{plugins:{legend:{display:false},tooltip:{callbacks:{label(ctx){return (ctx.raw||0).toLocaleString('es-ES')+' avisos, alertas o brechas'}}}}});
  const sev={CRITICAL:0,HIGH:0,MEDIUM:0,LOW:0,UNKNOWN:0};state.cves.forEach(v=>sev[v.severity]===undefined?sev.UNKNOWN++:sev[v.severity]++);
  const severityInfo={'Crítica':'CVSS 9,0–10,0 · Riesgo crítico: atención prioritaria.','Alta':'CVSS 7,0–8,9 · Riesgo alto: priorizar evaluación y corrección.','Media':'CVSS 4,0–6,9 · Valorar exposición y contexto.','Baja':'CVSS 0,1–3,9 · Riesgo bajo según la puntuación CVSS.','Sin CVSS':'No hay puntuación CVSS disponible en los registros consultados.'};
@@ -297,12 +307,16 @@ async function loadCves(){
   const published=dateValue(item.published);
   return published&&published>=start&&published<=end;
  });
+ const chartStart=new Date(start);if($('period').value==='today')chartStart.setDate(chartStart.getDate()-1);
+ const chartItems=allItems.filter(item=>{const published=dateValue(item.published);return published&&published>=chartStart&&published<=end;});
  state.cveTotal=selected.length;
- state.cves=selected.map(c=>{
+ const mapCve=c=>{
   const score=c.cvss??null;
   const severity=c.severity||(score===null?'UNKNOWN':score>=9?'CRITICAL':score>=7?'HIGH':score>=4?'MEDIUM':'LOW');
   return{id:c.id,published:(c.published||'').slice(0,10),lastModified:c.lastModified||c.published||'',description:c.description||'',cvss:score,severity,hasPatch:!!c.hasPatch};
- });
+ };
+ state.cves=selected.map(mapCve);
+ state.cvesChart=chartItems.map(mapCve);
  state.cves15=state.cves;
  const withPatch=state.cves.filter(v=>v.hasPatch).length,withoutPatch=state.cves.length-withPatch;
  $('cve-patched-count').textContent=withPatch.toLocaleString('es-ES');
