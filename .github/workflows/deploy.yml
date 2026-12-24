@@ -188,19 +188,12 @@ jobs:
                       descriptions = cve.get("descriptions", [])
                       description = next((d.get("value", "") for d in descriptions if d.get("lang") == "en"), descriptions[0].get("value", "") if descriptions else "")
                       cve_id = cve.get("id", "")
-                      description_es = old_nvd_translations.get(cve_id, "")
-                      if not description_es:
-                          try:
-                              description_es = translate_es(description)
-                              time.sleep(0.25)
-                          except Exception as translation_error:
-                              print("NVD " + cve_id + ": traducción pendiente: " + str(translation_error))
                       nvd_items.append({
                           "id": cve_id,
                           "published": cve.get("published", ""),
                           "lastModified": cve.get("lastModified", ""),
                           "description": description,
-                          "description_es": description_es,
+                          "description_es": old_nvd_translations.get(cve_id, ""),
                           "cvss": score,
                           "severity": severity or "UNKNOWN",
                           "hasPatch": has_patch
@@ -210,6 +203,20 @@ jobs:
                       break
                   start_index += page_size
                   time.sleep(7)
+              nvd_items.sort(key=lambda x: x.get("published", ""), reverse=True)
+              translated_nvd = 0
+              for item in nvd_items:
+                  if translated_nvd >= 25:
+                      break
+                  if item.get("description_es"):
+                      continue
+                  try:
+                      item["description_es"] = translate_es(item.get("description", ""))
+                      translated_nvd += 1
+                      time.sleep(0.25)
+                  except Exception as translation_error:
+                      print("NVD " + item.get("id", "") + ": traducción pendiente: " + str(translation_error))
+              print(f"NVD: {translated_nvd} descripciones nuevas traducidas; el resto conserva caché o queda pendiente")
               nvd_payload = {
                   "vulnerabilities": nvd_items,
                   "totalResults": nvd_total,
