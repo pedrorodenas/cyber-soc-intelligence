@@ -176,13 +176,18 @@ jobs:
                   for wrapper in batch:
                       cve = wrapper.get("cve", {})
                       metrics = cve.get("metrics", {})
-                      metric_list = (metrics.get("cvssMetricV31") or metrics.get("cvssMetricV30") or metrics.get("cvssMetricV2") or [])
+                      metric_version = next((version for version in ("cvssMetricV40", "cvssMetricV31", "cvssMetricV30", "cvssMetricV2") if metrics.get(version)), "")
+                      metric_list = metrics.get(metric_version, [])
                       metric = metric_list[0] if metric_list else {}
                       cvss_data = metric.get("cvssData", {})
                       score = cvss_data.get("baseScore")
-                      severity = cvss_data.get("baseSeverity")
+                      severity = metric.get("baseSeverity") or cvss_data.get("baseSeverity")
                       if not severity and score is not None:
-                          severity = "CRITICAL" if score >= 9 else "HIGH" if score >= 7 else "MEDIUM" if score >= 4 else "LOW"
+                          if metric_version == "cvssMetricV2":
+                              severity = "HIGH" if score >= 7 else "MEDIUM" if score >= 4 else "LOW"
+                          else:
+                              severity = "CRITICAL" if score >= 9 else "HIGH" if score >= 7 else "MEDIUM" if score >= 4 else "LOW"
+                      cvss_version = {"cvssMetricV40": "4.0", "cvssMetricV31": "3.1", "cvssMetricV30": "3.0", "cvssMetricV2": "2.0"}.get(metric_version, "")
                       references = cve.get("references", [])
                       has_patch = any("patch" in [str(tag).lower() for tag in ref.get("tags", [])] for ref in references)
                       descriptions = cve.get("descriptions", [])
@@ -195,6 +200,7 @@ jobs:
                           "description": description,
                           "description_es": old_nvd_translations.get(cve_id, ""),
                           "cvss": score,
+                          "cvssVersion": cvss_version,
                           "severity": severity or "UNKNOWN",
                           "hasPatch": has_patch
                       })
