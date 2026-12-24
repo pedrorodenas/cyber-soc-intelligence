@@ -121,7 +121,7 @@ function buildTickerItems(){
   const level=tickerSeverity(severity);if(!level||!tickerToday(date)||!title)return;
   items.push({id:String(id||url||title),date:dateValue(date),title:String(title).replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim(),severity:level.label,css:level.css,category,categoryKey:category,url:/^https?:\/\//i.test(url||'')?url:'#'});
  };
- state.news.forEach(n=>add('gdelt:'+n.url,n.date,n.title,roughSeverity(n.title||''),catName(classify(n.title||'')),n.url));
+ state.news.forEach(n=>add('gdelt:'+n.url,n.date,n.title_es||n.title,roughSeverity(n.title||''),catName(classify(n.title_es||n.title||'')),n.url));
  state.breaches.forEach(b=>{const level=breachSeverity(b);add('breach:'+(b.link||b.company||b.title),b.date,breachHeadline(b),level.label,'Brechas',b.link)});
  state.incibe.forEach(a=>{const level=incibeSeverity(a);add('incibe:'+(a.link||a.title),a.date,a.title,level.label,catName(classify((a.title||'')+' '+(a.description||''))),a.link)});
  state.certEu.forEach(a=>add('certeu:'+(a.link||a.id||a.title),a.date,a.title_es||a.title,a.severity,catName(classify((a.title_es||a.title||'')+' '+(a.description_es||a.description||''))),a.link));
@@ -175,14 +175,14 @@ function badge(s){return s==='CRÍTICA'?'critical':s==='ALTA'?'high':s==='MEDIA'
 function renderNews(){
  // Usa el mismo snapshot GDELT que el gráfico de categorías.
  const feed=$('news-feed'),filter=$('category').value;
- const arr=state.news.filter(n=>filter==='all'||classify(n.title||'')===filter)
+ const arr=state.news.filter(n=>filter==='all'||classify(n.title_es||n.title||'')===filter)
   .sort((x,y)=>(dateValue(y.date)?.getTime()||0)-(dateValue(x.date)?.getTime()||0));
  $('news-tag').textContent=arr.length+' RESULTADOS';
  feed.innerHTML=arr.map(n=>{
-  const title=n.title||'Noticia de ciberseguridad';
+  const title=n.title_es||n.title||'Noticia de ciberseguridad';
   const url=/^https?:\/\//i.test(n.url||'')?n.url:'#';
-  const category=classify(title);
-  return '<div class="item"><a class="item-title" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">'+esc(title)+'</a><div class="meta"><span>'+esc(n.domain||n.country||'GDELT')+'</span><span>'+esc(n.dateLabel||n.date||'')+'</span><span class="category-label" style="background:'+categoryColor(category)+';color:#071321;border:1px solid '+categoryColor(category)+'">'+esc(catName(category))+'</span></div></div>';
+  const category=classify(n.title_es||n.title||'');
+  return '<div class="item"><a class="item-title" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">'+esc(title)+'</a><div class="meta"><span>'+esc(n.domain||n.country||'GDELT')+'</span><span>'+esc(n.dateLabel||n.date||'')+'</span>'+(n.translation_status==='original'?'<span>Traducción pendiente · título original</span>':'')+'<span class="category-label" style="background:'+categoryColor(category)+';color:#071321;border:1px solid '+categoryColor(category)+'">'+esc(catName(category))+'</span></div></div>';
  }).join('')||'<div class="empty">No hay noticias de GDELT para este filtro o periodo.</div>';
 }
 function breachSeverity(b){
@@ -281,7 +281,7 @@ function renderCves(){
   const score=v.cvss,raw=(v.severity||'UNKNOWN').toUpperCase();
   const levels={CRITICAL:{label:'CRÍTICA',css:'critical'},HIGH:{label:'ALTA',css:'high'},MEDIUM:{label:'MEDIA',css:'medium'},LOW:{label:'BAJA',css:'low'},UNKNOWN:{label:'SIN CLASIFICAR',css:'unclassified'}};
   const severity=levels[raw]||levels.UNKNOWN;
-  return '<div class="item"><a class="item-title" href="https://nvd.nist.gov/vuln/detail/'+encodeURIComponent(v.id)+'" target="_blank" rel="noopener noreferrer">'+esc(v.id)+(score!==null?' · CVSS '+score.toFixed(1):'')+'</a><div class="meta"><span>Modificada: '+esc((v.lastModified||v.published||'').slice(0,10))+'</span><span class="pill '+severity.css+'">'+severity.label+'</span></div><div class="source-desc">'+esc((v.description||'').slice(0,150))+((v.description||'').length>150?'…':'')+'</div></div>';
+  return '<div class="item"><a class="item-title" href="https://nvd.nist.gov/vuln/detail/'+encodeURIComponent(v.id)+'" target="_blank" rel="noopener noreferrer">'+esc(v.id)+(score!==null?' · CVSS '+score.toFixed(1):'')+'</a><div class="meta"><span>Modificada: '+esc((v.lastModified||v.published||'').slice(0,10))+'</span><span class="pill '+severity.css+'">'+severity.label+'</span></div><div class="source-desc">'+esc((v.description_es||v.description||'').slice(0,150))+((v.description_es||v.description||'').length>150?'…':'')+(!v.description_es?'<span class="meta">Traducción pendiente · descripción original</span>':'')+'</div></div>';
  }).join('')||'<div class="empty">NVD no ha devuelto CVE en este periodo o la consulta ha fallado.</div>';
 }
 function makeChart(id,type,data,options={}){if(!window.Chart)return;if(state.charts[id])state.charts[id].destroy();state.charts[id]=new Chart($(id),{type,data,options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{color:'#a9bdd3',font:{family:'Manrope',size:10},boxWidth:9}}},scales:type==='doughnut'?{}:{x:{ticks:{color:'#8fa5bd',font:{size:9}},grid:{color:'#1b2b40'}},y:{beginAtZero:true,ticks:{color:'#8fa5bd',precision:0,font:{size:9}},grid:{color:'#1b2b40'}}},...options}})}
@@ -328,10 +328,10 @@ function renderTopics(){
  // Usa el mismo snapshot GDELT y el mismo conjunto de noticias que el panel "Últimas noticias y alertas (Global)".
  const records=state.news;
  const cats={ransomware:0,breach:0,phishing:0,malware:0,vulnerability:0,cloud:0,attack:0};
- records.forEach(r=>{const category=classify(r.title||'');cats[category]++});
+ records.forEach(r=>{const category=classify(r.title_es||r.title||'');cats[category]++});
  const categoryKeys=Object.keys(cats),categoryValues=Object.values(cats),categoryTotal=categoryValues.reduce((a,b)=>a+b,0);
  const categoryInfo={ransomware:'Ransomware, extorsión digital o secuestro de información.',breach:'Filtraciones, exposición o robo de datos.',phishing:'Suplantación, engaños y fraudes para obtener datos o dinero.',malware:'Software malicioso: troyanos, botnets, spyware y amenazas similares.',vulnerability:'Vulnerabilidades identificadas por CVE/CVSS, fallos de seguridad y exploits.',cloud:'Incidentes y fallos de configuración en servicios cloud, contenedores y almacenamiento expuesto.',attack:'Otros ciberataques no incluidos en las categorías anteriores.'};
- makeChart('categoryChartCopy','bar',{labels:categoryKeys.map(catName),datasets:[{data:categoryValues,backgroundColor:categoryKeys.map(categoryColor),borderRadius:5}]},{indexAxis:'y',plugins:{legend:{display:false},tooltip:{enabled:true,callbacks:{label(ctx){const n=ctx.raw||0,pct=categoryTotal?(n/categoryTotal*100).toFixed(1):'0.0';return `${n.toLocaleString('es-ES')} registros (${pct}%)`},afterLabel(ctx){return categoryInfo[categoryKeys[ctx.dataIndex]]||''},afterBody(items){const key=categoryKeys[items[0]?.dataIndex];return records.filter(r=>classify(r.title||'')===key).slice(0,3).map(r=>'Ejemplo (GDELT · '+(r.domain||r.country||'noticia global')+'): '+r.title)}}}},scales:{x:{beginAtZero:true,ticks:{color:'#8fa5bd',precision:0},grid:{color:'#1b2b40'}},y:{ticks:{color:'#a9bdd3',font:{size:9}},grid:{display:false}}}});
+ makeChart('categoryChartCopy','bar',{labels:categoryKeys.map(catName),datasets:[{data:categoryValues,backgroundColor:categoryKeys.map(categoryColor),borderRadius:5}]},{indexAxis:'y',plugins:{legend:{display:false},tooltip:{enabled:true,callbacks:{label(ctx){const n=ctx.raw||0,pct=categoryTotal?(n/categoryTotal*100).toFixed(1):'0.0';return `${n.toLocaleString('es-ES')} registros (${pct}%)`},afterLabel(ctx){return categoryInfo[categoryKeys[ctx.dataIndex]]||''},afterBody(items){const key=categoryKeys[items[0]?.dataIndex];return records.filter(r=>classify(r.title_es||r.title||'')===key).slice(0,3).map(r=>'Ejemplo (GDELT · '+(r.domain||r.country||'noticia global')+'): '+(r.title_es||r.title))}}}},scales:{x:{beginAtZero:true,ticks:{color:'#8fa5bd',precision:0},grid:{color:'#1b2b40'}},y:{ticks:{color:'#a9bdd3',font:{size:9}},grid:{display:false}}}});
 }
 function renderCharts(){
  const start=periodStart(),day=new Date(start);if($('period').value==='today')day.setDate(day.getDate()-1);day.setHours(0,0,0,0);const today=new Date();today.setHours(0,0,0,0);const counts={};
@@ -354,7 +354,7 @@ function loadCountryShapes(){fetch('https://raw.githubusercontent.com/datasets/g
 function renderCountryShapes(){if(!state.map||!state.countryGeoJson)return;const counts={};state.news.forEach(n=>{const cc=countryCode(n.country);if(cc)counts[cc]=(counts[cc]||0)+1});if(state.countryLayer)state.countryLayer.remove();state.countryLayer=L.geoJSON(state.countryGeoJson,{style:feature=>{const cc=featureCountryCode(feature),active=!!counts[cc];return{color:active?'#47d7e8':'#52677e',weight:active?1.5:.55,opacity:active?.95:.5,fillColor:active?'#16b6c8':'#34465b',fillOpacity:active?.48:.12}},onEachFeature:(feature,layer)=>{const cc=featureCountryCode(feature),n=counts[cc]||0;if(n)layer.bindPopup(`<b>${feature.properties.ADMIN||feature.properties.name||cc}</b><br>${n} publicaciones detectadas<br><small>País de origen editorial, no del ataque.</small>`)}}).addTo(state.map);state.countryLayer.bringToBack()}
 function renderMap(){initMap();state.markers.forEach(m=>m.remove());state.markers=[];const grouped={};state.news.forEach(n=>{const cc=countryCode(n.country);if(cc&&countryCoords[cc]){grouped[cc]??=[];grouped[cc].push(n)}});Object.entries(grouped).forEach(([cc,items])=>{const p=countryCoords[cc];const marker=L.circleMarker(p,{radius:Math.min(18,6+Math.sqrt(items.length)*2),color:'#ffcf70',weight:1.5,fillColor:'#ffcf70',fillOpacity:.78}).addTo(state.map);marker.bindPopup(`<b>${cc}</b><br>${items.length} publicaciones detectadas<br><small>País de origen editorial, no del ataque.</small>`);state.markers.push(marker)});renderCountryShapes()}
 function parseGdeltDate(s){if(!s)return null;const m=s.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})/);return m?new Date(`${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}Z`):null}
-async function loadNews(){const cutoff=periodStart();const r=await fetch('./data/gdelt.json?ts='+Date.now(),{cache:'no-store'});if(!r.ok)throw Error('Datos GDELT: HTTP '+r.status);const j=await r.json();if(j._error)throw Error('GitHub Actions: '+j._error);state.news=(j.articles||[]).map(a=>{const d=parseGdeltDate(a.seendate);return{title:a.title,url:a.url,domain:a.domain,country:a.sourcecountry,date:d?d.toISOString():null,dateLabel:d?d.toLocaleString('es-ES',{dateStyle:'short',timeStyle:'short'}):a.seendate}}).filter(a=>a.title&&a.url&&a.date&&new Date(a.date)>=cutoff);setSource('GDELT · noticias globales',true,state.news.length+' artículos · snapshot '+(j.updated||'sin fecha de actualización'));renderNews();renderCharts()}
+async function loadNews(){const cutoff=periodStart();const r=await fetch('./data/gdelt.json?ts='+Date.now(),{cache:'no-store'});if(!r.ok)throw Error('Datos GDELT: HTTP '+r.status);const j=await r.json();if(j._error)throw Error('GitHub Actions: '+j._error);state.news=(j.articles||[]).map(a=>{const d=parseGdeltDate(a.seendate);return{title:a.title,title_es:a.title_es||a.title,translation_status:a.translation_status||'pendiente',url:a.url,domain:a.domain,country:a.sourcecountry,date:d?d.toISOString():null,dateLabel:d?d.toLocaleString('es-ES',{dateStyle:'short',timeStyle:'short'}):a.seendate}}).filter(a=>a.title&&a.url&&a.date&&new Date(a.date)>=cutoff);setSource('GDELT · noticias globales',true,state.news.length+' artículos · snapshot '+(j.updated||'sin fecha de actualización'));renderNews();renderCharts()}
 async function loadKev(){const r=await fetch('./data/kev.json?ts='+Date.now(),{cache:'no-store'});if(!r.ok)throw Error('Datos CISA KEV: HTTP '+r.status);const j=await r.json();if(j._error)throw Error('GitHub Actions: '+j._error);state.kev=j.vulnerabilities||[];const items=state.kev.filter(v=>inSelectedPeriod(v.dateAdded));$('kev-count').textContent=items.length.toLocaleString('es-ES');setSource('CISA · catálogo KEV',true,items.length+' añadidas en el periodo · catálogo actualizado '+(j.dateReleased||'por CISA'))}
 async function loadCves(){const url='https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json';const r=await fetch(url);if(!r.ok)throw Error('HTTP '+r.status);const j=await r.json();state.kev=j.vulnerabilities||[];$('kev-count').textContent=Number(j.count||state.kev.length).toLocaleString('es-ES');setSource('CISA · catálogo KEV',true,'actualizado '+(j.dateReleased||'por CISA'))}
 async function loadCves(){
@@ -374,7 +374,7 @@ async function loadCves(){
  const mapCve=c=>{
   const score=c.cvss??null;
   const severity=c.severity||(score===null?'UNKNOWN':score>=9?'CRITICAL':score>=7?'HIGH':score>=4?'MEDIUM':'LOW');
-  return{id:c.id,published:c.published||'',lastModified:c.lastModified||c.published||'',description:c.description||'',cvss:score,severity,hasPatch:!!c.hasPatch};
+  return{id:c.id,published:c.published||'',lastModified:c.lastModified||c.published||'',description:c.description||'',description_es:c.description_es||'',cvss:score,severity,hasPatch:!!c.hasPatch};
  };
  state.cves=selected.map(mapCve);
  state.cvesChart=chartItems.map(mapCve);
