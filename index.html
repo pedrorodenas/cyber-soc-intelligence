@@ -51,7 +51,7 @@ button,select{font:inherit}.shell{max-width:1600px;margin:auto;padding:22px}.top
 
 <section class="bottom-grid">
  <div class="card panel"><div class="panel-head"><div><h2>Últimas noticias y alertas (Global)</h2><div class="sub">Noticias globales de ciberseguridad · GDELT</div></div><span class="tag" id="news-tag">0 RESULTADOS</span></div><div class="feed" id="news-feed"><div class="empty">Cargando noticias de GDELT…</div></div><a class="source-link" href="https://www.gdeltproject.org/" target="_blank" rel="noopener noreferrer">Consultar el proyecto GDELT ↗</a></div>
- <div class="card panel"><div class="panel-head"><div><h2>Vulnerabilidades destacadas</h2><div class="sub">CVE recientes con puntuación CVSS</div></div><span class="tag">NVD</span></div><div class="feed" id="cve-feed"><div class="empty">Cargando vulnerabilidades…</div></div></div>
+ <div class="card panel"><div class="panel-head"><div><h2>Vulnerabilidades destacadas</h2><div class="sub">CVE recientes con puntuación CVSS</div></div><span class="tag" id="cve-tag">0 RESULTADOS</span></div><div class="feed" id="cve-feed"><div class="empty">Cargando vulnerabilidades…</div></div></div>
  <div class="card panel"><div class="panel-head"><div><h2>Estado de las fuentes</h2><div class="sub">Disponibilidad y estado de actualización</div></div><span class="tag">FUENTES</span></div><div id="sources"><div class="source-row"><span>Preparando consultas…</span></div></div></div>
 </section>
 <footer class="footer"><span>Cyber SOC Intelligence · Kup Consultores · OSINT</span><span>Fuentes: INCIBE-CERT · CERT-EU · CISA KEV · NVD/NIST · ENISA · GDELT · brechas.es · OpenStreetMap</span></footer>
@@ -118,7 +118,7 @@ function renderNews(){
  const arr=state.news.filter(n=>filter==='all'||classify(n.title||'')===filter)
   .sort((x,y)=>(dateValue(y.date)?.getTime()||0)-(dateValue(x.date)?.getTime()||0));
  $('news-tag').textContent=arr.length+' RESULTADOS';
- feed.innerHTML=arr.slice(0,35).map(n=>{
+ feed.innerHTML=arr.map(n=>{
   const title=n.title||'Noticia de ciberseguridad';
   const url=/^https?:\/\//i.test(n.url||'')?n.url:'#';
   const category=classify(title);
@@ -216,7 +216,8 @@ async function loadBreaches(){
 }
 function renderCves(){
  const feed=$('cve-feed');
- feed.innerHTML=[...state.cves].sort((a,b)=>(dateValue(b.lastModified||b.published)?.getTime()||0)-(dateValue(a.lastModified||a.published)?.getTime()||0)).slice(0,12).map(v=>{
+ $('cve-tag').textContent=state.cves.length.toLocaleString('es-ES')+' RESULTADOS';
+  feed.innerHTML=[...state.cves].sort((a,b)=>(dateValue(b.lastModified||b.published)?.getTime()||0)-(dateValue(a.lastModified||a.published)?.getTime()||0)).map(v=>{
   const score=v.cvss,raw=(v.severity||'UNKNOWN').toUpperCase();
   const levels={CRITICAL:{label:'CRÍTICA',css:'critical'},HIGH:{label:'ALTA',css:'high'},MEDIUM:{label:'MEDIA',css:'medium'},LOW:{label:'BAJA',css:'low'},UNKNOWN:{label:'SIN CLASIFICAR',css:'unclassified'}};
   const severity=levels[raw]||levels.UNKNOWN;
