@@ -121,7 +121,7 @@ function buildTickerItems(){
   const rawDate=String(date||'');
   target.push({id:String(id||url||title),date:published,hasTime:/(?:T|\s)\d{2}:\d{2}/.test(rawDate),title:String(title).replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim(),severity:level.label,css:level.css,category,categoryKey,url:/^https?:\/\//i.test(url||'')?url:'#'});
  };
- (state.newsTicker||state.news).forEach(n=>add(events,'gdelt:'+n.url,n.date,n.title_es||n.title_en||n.title,roughSeverity(n.title_es||n.title||''),catName(classify(n.title_es||n.title||'')),classify(n.title_es||n.title||''),n.url));
+ (state.newsTicker||state.news).forEach(n=>add(events,'gdelt:'+n.url,n.date,n.title_es||n.title_en||n.title,roughSeverity(n.title||''),catName(classify(n.title_es||n.title||'')),classify(n.title_es||n.title||''),n.url));
  state.breaches.forEach(b=>{const level=breachSeverity(b);add(events,'breach:'+(b.link||b.company||b.title),b.date,breachHeadline(b),level.label,'Brechas','breach',b.link)});
  state.incibe.forEach(a=>{const level=incibeSeverity(a);const key=classify((a.title||'')+' '+(a.description||''));add(events,'incibe:'+(a.link||a.title),a.date,a.title,level.label,catName(key),key,a.link)});
  state.certEu.forEach(a=>{const key=classify((a.title_es||a.title||'')+' '+(a.description_es||a.description||''));add(events,'certeu:'+(a.link||a.id||a.title),a.date,a.title_es||a.title,a.severity,catName(key),key,a.link)});
