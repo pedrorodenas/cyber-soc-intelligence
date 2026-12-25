@@ -43,7 +43,7 @@ button,select{font:inherit}.shell{max-width:1600px;margin:auto;padding:22px}.top
 </section>
 <section class="grid">
  <div class="card panel incidents-panel"><div class="panel-head"><div><h2>Incidencias Ciberseguridad España</h2><div class="sub">Registros diarios de brechas.es, INCIBE-CERT y CERT-EU · mismas fuentes que el indicador</div></div><span class="tag">INCIDENCIAS</span></div><div class="chart-wrap"><canvas id="trendChart"></canvas></div></div>
- <div class="card panel"><div class="panel-head"><div><h2>Noticias y alertas (Global)</h2><div class="sub">Clasificación automática de titulares · GDELT</div></div><span class="tag">OSINT</span></div><div class="chart-wrap"><canvas id="categoryChartCopy"></canvas></div></div>
+ <div class="card panel"><div class="panel-head"><div><h2>Noticias y alertas (Global)</h2><div class="sub">GDELT + brechas.es + INCIBE-CERT + CERT-EU · filtrado por periodo y categoría</div></div><span class="tag" id="global-topics-tag">OSINT</span></div><div class="chart-wrap"><canvas id="categoryChartCopy"></canvas></div></div>
  <div class="card panel"><div class="panel-head"><div><h2>Criticidad de vulnerabilidades</h2><div class="sub">Distribución por CVSS · NVD</div></div><span class="tag">CVSS</span></div><div class="chart-wrap"><canvas id="severityChart"></canvas></div></div>
  <div class="card panel"><div class="panel-head"><div><h2>CVE publicadas</h2><div class="sub">CVE publicadas por día · mismo periodo y registros que el gráfico de criticidad · NVD</div></div><span class="tag">PERIODO</span></div><div class="chart-wrap"><canvas id="cve15Chart"></canvas></div></div>
 </section>
@@ -164,18 +164,41 @@ function classify(t){t=(t||'').toLowerCase();if(/ransomware|ransom|extortion|loc
 function catName(c){return({ransomware:'Ransomware',breach:'Brechas',phishing:'Phishing / fraude',malware:'Malware',vulnerability:'Vulnerabilidades',cloud:'Seguridad cloud',attack:'Ciberataques'})[c]||c}
 function roughSeverity(t){t=(t||'').toLowerCase();if(/critical|zero.?day|massive|millions|nation.?state|ransomware|exfiltrat|hospital|government|infrastructure/.test(t))return'CRÍTICA';if(/breach|leak|attack|hack|malware|phishing|expos/.test(t))return'ALTA';return'MEDIA'}
 function badge(s){return s==='CRÍTICA'?'critical':s==='ALTA'?'high':s==='MEDIA'?'medium':'low'}
-function globalNewsCategory(n){return classify(n.title_es||n.title_en||n.title||'')}
-function filteredGlobalNews(){const filter=$('category').value;return state.news.filter(n=>(filter==='all'||globalNewsCategory(n)===filter)&&(n.title_es||n.title_en||String(n.language||'').toLowerCase()==='english'||String(n.language||'').toLowerCase()==='spanish'))}
+function globalPlainText(value){return String(value||'').replace(/<script[\\s\\S]*?<\\/script>/gi,' ').replace(/<style[\\s\\S]*?<\\/style>/gi,' ').replace(/<[^>]*>/g,' ').replace(/&nbsp;/gi,' ').replace(/&amp;/gi,'&').replace(/&quot;/gi,'"').replace(/&#39;/gi,"'").replace(/&lt;/gi,'<').replace(/&gt;/gi,'>').replace(/\\s+/g,' ').trim()}
+function globalNewsCategory(n){if(n.source==='brechas.es')return'breach';return classify([n.title,n.description].filter(Boolean).join(' '))}
+function filteredGdeltNews(){const filter=$('category').value;return state.news.filter(n=>(filter==='all'||classify(n.title_es||n.title_en||n.title||'')===filter)&&(n.title_es||n.title_en||String(n.language||'').toLowerCase()==='english'||String(n.language||'').toLowerCase()==='spanish'))}
+function deduplicateGlobalNews(items){
+ const seenUrls=new Set(),seenTitles=new Set(),unique=[];
+ // Prioridad a los registros de las tres fuentes adicionales; GDELT completa la cobertura.
+ for(const item of items){
+  const urlKey=canonicalNewsUrl(item.url);
+  const titleKey=globalPlainText(item.title).normalize('NFKD').replace(/[\\u0300-\\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+  if((urlKey&&seenUrls.has(urlKey))||(titleKey&&seenTitles.has(titleKey)))continue;
+  if(urlKey)seenUrls.add(urlKey);if(titleKey)seenTitles.add(titleKey);
+  unique.push(item);
+ }
+ return unique.sort((a,b)=>(dateValue(b.date)?.getTime()||0)-(dateValue(a.date)?.getTime()||0));
+}
+function filteredGlobalNews(){
+ const records=[
+  ...state.breaches.filter(x=>inSelectedPeriod(x.date)).map(x=>({title:x.title||x.company||'Brecha de seguridad',description:globalPlainText(x.description),url:x.link,date:x.date,source:'brechas.es'})),
+  ...state.incibe.filter(x=>inSelectedPeriod(x.date)).map(x=>({title:x.title||'Aviso INCIBE-CERT',description:globalPlainText(x.description),url:x.link,date:x.date,source:'INCIBE-CERT'})),
+  ...state.certEu.filter(x=>inSelectedPeriod(x.date)).map(x=>({title:x.title_es||x.title||'Alerta CERT-EU',description:globalPlainText(x.description_es||x.description),url:x.link,date:x.date,source:'CERT-EU'})),
+  ...state.news.filter(x=>inSelectedPeriod(x.date)&&(x.title_es||x.title_en||String(x.language||'').toLowerCase()==='english'||String(x.language||'').toLowerCase()==='spanish')).map(x=>({title:x.title_es||x.title_en||x.title,description:'',url:x.url,date:x.date,source:'GDELT',domain:x.domain,country:x.country}))
+ ];
+ const filter=$('category').value;
+ return deduplicateGlobalNews(records).filter(item=>filter==='all'||globalNewsCategory(item)===filter);
+}
 function renderNews(){
- // El listado y el gráfico global comparten exactamente el mismo filtro y criterio de clasificación.
+ // El listado inferior conserva GDELT; el gráfico global agrega las cuatro fuentes sin duplicados.
  const feed=$('news-feed');
- const arr=filteredGlobalNews().sort((x,y)=>(dateValue(y.date)?.getTime()||0)-(dateValue(x.date)?.getTime()||0));
+ const arr=filteredGdeltNews().sort((x,y)=>(dateValue(y.date)?.getTime()||0)-(dateValue(x.date)?.getTime()||0));
  $('news-tag').textContent=arr.length+' RESULTADOS';
  feed.innerHTML=arr.map(n=>{
   const title=n.title_es||n.title_en||n.title||'Noticia de ciberseguridad';
   const rawUrl=String(n.url||'');
   const url=rawUrl.startsWith('https://')||rawUrl.startsWith('http://')?rawUrl:'#';
-  const category=classify(title);
+  const category=classify(n.title_es||n.title_en||title);
   return '<div class="item"><a class="item-title" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">'+esc(title)+'</a><div class="meta"><span>'+esc(n.domain||n.country||'GDELT')+'</span><span>'+esc(n.dateLabel||n.date||'')+'</span>'+(n.translation_status==='english_fallback'?'<span>Disponible en inglés</span>':'')+'<span class="category-label" style="background:'+categoryColor(category)+';color:#071321;border:1px solid '+categoryColor(category)+'">'+esc(catName(category))+'</span></div></div>';
  }).join('')||'<div class="empty">No hay noticias en español o inglés para este filtro o periodo.</div>';
 }
@@ -319,13 +342,14 @@ function renderCve15Chart(){
  });
 }
 function renderTopics(){
- // Usa el mismo conjunto filtrado que el listado: periodo seleccionado y categoría del desplegable "Noticias".
+ // El gráfico agrega GDELT, brechas.es, INCIBE-CERT y CERT-EU; deduplica URL y titular antes de contar.
  const records=filteredGlobalNews();
  const cats={ransomware:0,breach:0,phishing:0,malware:0,vulnerability:0,cloud:0,attack:0};
  records.forEach(r=>{const category=globalNewsCategory(r);cats[category]++});
  const categoryKeys=Object.keys(cats),categoryValues=Object.values(cats),categoryTotal=categoryValues.reduce((a,b)=>a+b,0);
+ $('global-topics-tag').textContent=categoryTotal.toLocaleString('es-ES')+' REGISTROS ÚNICOS';
  const categoryInfo={ransomware:'Ransomware, extorsión digital o secuestro de información.',breach:'Filtraciones, exposición o robo de datos.',phishing:'Suplantación, engaños y fraudes para obtener datos o dinero.',malware:'Software malicioso: troyanos, botnets, spyware y amenazas similares.',vulnerability:'Vulnerabilidades identificadas por CVE/CVSS, fallos de seguridad y exploits.',cloud:'Incidentes y fallos de configuración en servicios cloud, contenedores y almacenamiento expuesto.',attack:'Otros ciberataques no incluidos en las categorías anteriores.'};
- makeChart('categoryChartCopy','bar',{labels:categoryKeys.map(catName),datasets:[{data:categoryValues,backgroundColor:categoryKeys.map(categoryColor),borderRadius:5}]},{indexAxis:'y',plugins:{legend:{display:false},tooltip:{enabled:true,callbacks:{label(ctx){const n=ctx.raw||0,pct=categoryTotal?(n/categoryTotal*100).toFixed(1):'0.0';return `${n.toLocaleString('es-ES')} registros (${pct}%)`},afterLabel(ctx){return categoryInfo[categoryKeys[ctx.dataIndex]]||''},afterBody(items){const key=categoryKeys[items[0]?.dataIndex];return records.filter(r=>globalNewsCategory(r)===key).slice(0,3).map(r=>'Ejemplo (GDELT · '+(r.domain||r.country||'noticia global')+'): '+(r.title_es||r.title_en||r.title))}}}},scales:{x:{beginAtZero:true,ticks:{color:'#8fa5bd',precision:0},grid:{color:'#1b2b40'}},y:{ticks:{color:'#a9bdd3',font:{size:9}},grid:{display:false}}}});
+ makeChart('categoryChartCopy','bar',{labels:categoryKeys.map(catName),datasets:[{data:categoryValues,backgroundColor:categoryKeys.map(categoryColor),borderRadius:5}]},{indexAxis:'y',plugins:{legend:{display:false},tooltip:{enabled:true,callbacks:{label(ctx){const n=ctx.raw||0,pct=categoryTotal?(n/categoryTotal*100).toFixed(1):'0.0';return `${n.toLocaleString('es-ES')} registros únicos (${pct}%)`},afterLabel(ctx){return categoryInfo[categoryKeys[ctx.dataIndex]]||''},afterBody(items){const key=categoryKeys[items[0]?.dataIndex];return records.filter(r=>globalNewsCategory(r)===key).slice(0,4).map(r=>'Ejemplo ('+r.source+(r.domain?' · '+r.domain:'')+'): '+r.title)}}}},scales:{x:{beginAtZero:true,ticks:{color:'#8fa5bd',precision:0},grid:{color:'#1b2b40'}},y:{ticks:{color:'#a9bdd3',font:{size:9}},grid:{display:false}}}});
 }
 function renderCharts(){
  const start=periodStart(),day=new Date(start);if($('period').value==='today')day.setDate(day.getDate()-1);day.setHours(0,0,0,0);const today=new Date();today.setHours(0,0,0,0);const counts={};
