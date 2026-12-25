@@ -172,7 +172,7 @@ function deduplicateGlobalNews(items){
  // Prioridad a los registros de las tres fuentes adicionales; GDELT completa la cobertura.
  for(const item of items){
   const urlKey=canonicalNewsUrl(item.url);
-  const titleKey=globalPlainText(item.title).normalize('NFKD').replace(/[\\u0300-\\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+  const titleKey=globalPlainText(item.title).normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
   if((urlKey&&seenUrls.has(urlKey))||(titleKey&&seenTitles.has(titleKey)))continue;
   if(urlKey)seenUrls.add(urlKey);if(titleKey)seenTitles.add(titleKey);
   unique.push(item);
