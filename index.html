@@ -81,9 +81,9 @@ function dateValue(value){if(!value)return null;const d=new Date(value);return N
 function inSelectedPeriod(value){const d=dateValue(value);return !!d&&d>=periodStart()&&d<=new Date()}
 function incidentRecords(){
  return [
-  ...state.breaches.filter(x=>globalTopicsInPeriod(x.date)).map(x=>({date:x.date,title:x.title||x.company||'',description:x.description||'',source:'brechas.es'})),
-  ...state.incibe.filter(x=>globalTopicsInPeriod(x.date)).map(x=>({date:x.date,title:x.title||'',description:x.description||'',source:'INCIBE-CERT'})),
-  ...state.certEu.filter(x=>globalTopicsInPeriod(x.date)).map(x=>({date:x.date,title:x.title_es||x.title||'',description:x.description_es||x.description||'',source:'CERT-EU'}))
+  ...state.breaches.filter(x=>inSelectedPeriod(x.date)).map(x=>({date:x.date,title:x.title||x.company||'',description:x.description||'',source:'brechas.es'})),
+  ...state.incibe.filter(x=>inSelectedPeriod(x.date)).map(x=>({date:x.date,title:x.title||'',description:x.description||'',source:'INCIBE-CERT'})),
+  ...state.certEu.filter(x=>inSelectedPeriod(x.date)).map(x=>({date:x.date,title:x.title_es||x.title||'',description:x.description_es||x.description||'',source:'CERT-EU'}))
  ];
 }
 function incidentChartRecords(){
