@@ -58,11 +58,9 @@ jobs:
                           from urllib.parse import urlencode
                           import re, unicodedata
                           gdelt_query = '(cybersecurity OR "cyber security" OR "information security" OR "cyber attack" OR ransomware OR "data breach" OR phishing OR malware OR vulnerability OR "zero-day" OR "security advisory" OR "security alert" OR "data leak" OR "software vulnerability" OR "cloud security" OR "IT outage" OR "technology breach")'
-                          gdelt_request_count = 0
+                          gdelt_state = {"requests": 0, "last_request": 0.0}
                           max_gdelt_requests = 7
-                          last_gdelt_request = 0.0
                           def fetch_gdelt_window(start, end, depth=0):
-                              nonlocal gdelt_request_count, last_gdelt_request
                               params = {
                                   "query": gdelt_query, "mode": "ArtList", "format": "json",
                                   "maxrecords": 250, "sort": "DateDesc",
@@ -72,17 +70,17 @@ jobs:
                               request_url = "https://api.gdeltproject.org/api/v2/doc/doc?" + urlencode(params)
                               result = None
                               for request_attempt in range(2):
-                                  if gdelt_request_count >= max_gdelt_requests:
+                                  if gdelt_state["requests"] >= max_gdelt_requests:
                                       raise RuntimeError("GDELT alcanzó el límite de consultas de esta ejecución")
-                                  elapsed = time.monotonic() - last_gdelt_request
-                                  if gdelt_request_count and elapsed < 12:
+                                  elapsed = time.monotonic() - gdelt_state["last_request"]
+                                  if gdelt_state["requests"] and elapsed < 12:
                                       time.sleep(12 - elapsed)
                                   request = urllib.request.Request(request_url, headers={
                                       "User-Agent": "Mozilla/5.0 (compatible; CyberSOCIntelligence/1.0; +https://github.com/pedrorodenas/cyber-soc-intelligence)",
                                       "Accept": "application/json"
                                   })
-                                  gdelt_request_count += 1
-                                  last_gdelt_request = time.monotonic()
+                                  gdelt_state["requests"] += 1
+                                  gdelt_state["last_request"] = time.monotonic()
                                   try:
                                       with urllib.request.urlopen(request, timeout=60) as response:
                                           response_text = response.read().decode("utf-8")
@@ -120,7 +118,7 @@ jobs:
                           gdelt_start = gdelt_end - timedelta(days=30)
                           articles = fetch_gdelt_window(gdelt_start, gdelt_end)
                           payload = {"articles": articles, "query": gdelt_query, "updated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
-                          print(f"GDELT: {len(articles)} artículos recuperados en {gdelt_request_count} consultas (máximo {max_gdelt_requests})")
+                          print(f"GDELT: {len(articles)} artículos recuperados en {gdelt_state['requests']} consultas (máximo {max_gdelt_requests})")
                       else:
                           req = urllib.request.Request(url, headers={
                               "User-Agent": "Mozilla/5.0 (compatible; CyberSOCIntelligence/1.0; +https://github.com/pedrorodenas/cyber-soc-intelligence)",
