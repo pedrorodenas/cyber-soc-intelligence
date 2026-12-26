@@ -197,10 +197,10 @@ function deduplicateGlobalNews(items){
 }
 function filteredGlobalNews(){
  const records=[
-  ...state.breaches.filter(x=>globalTopicsInPeriod(x.date)).map(x=>({title:x.title||x.company||'Brecha de seguridad',description:globalPlainText(x.description),url:x.link,date:x.date,source:'brechas.es'})),
-  ...state.incibe.filter(x=>globalTopicsInPeriod(x.date)).map(x=>({title:x.title||'Aviso INCIBE-CERT',description:globalPlainText(x.description),url:x.link,date:x.date,source:'INCIBE-CERT'})),
-  ...state.certEu.filter(x=>globalTopicsInPeriod(x.date)).map(x=>({title:x.title_es||x.title||'Alerta CERT-EU',description:globalPlainText(x.description_es||x.description),url:x.link,date:x.date,source:'CERT-EU'})),
-  ...state.news.filter(x=>globalTopicsInPeriod(x.date)&&(x.title_es||x.title_en||String(x.language||'').toLowerCase()==='english'||String(x.language||'').toLowerCase()==='spanish')).map(x=>({title:x.title_es||x.title_en||x.title,description:'',url:x.url,date:x.date,source:'GDELT',domain:x.domain,country:x.country}))
+  ...state.breaches.filter(x=>inSelectedPeriod(x.date)).map(x=>({title:x.title||x.company||'Brecha de seguridad',description:globalPlainText(x.description),url:x.link,date:x.date,source:'brechas.es'})),
+  ...state.incibe.filter(x=>inSelectedPeriod(x.date)).map(x=>({title:x.title||'Aviso INCIBE-CERT',description:globalPlainText(x.description),url:x.link,date:x.date,source:'INCIBE-CERT'})),
+  ...state.certEu.filter(x=>inSelectedPeriod(x.date)).map(x=>({title:x.title_es||x.title||'Alerta CERT-EU',description:globalPlainText(x.description_es||x.description),url:x.link,date:x.date,source:'CERT-EU'})),
+  ...state.news.filter(x=>inSelectedPeriod(x.date)&&(x.title_es||x.title_en||String(x.language||'').toLowerCase()==='english'||String(x.language||'').toLowerCase()==='spanish')).map(x=>({title:x.title_es||x.title_en||x.title,description:'',url:x.url,date:x.date,source:'GDELT',domain:x.domain,country:x.country}))
  ];
  const filter=$('category').value;
  return deduplicateGlobalNews(records).filter(item=>filter==='all'||globalNewsCategory(item)===filter);
