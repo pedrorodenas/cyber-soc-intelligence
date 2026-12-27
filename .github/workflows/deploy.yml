@@ -51,7 +51,21 @@ jobs:
           for filename, url in feeds.items():
               path = pathlib.Path("data") / filename
               success = False
-              for attempt in range(1 if filename == "gdelt.json" else 5):
+              # GDELT limita las consultas: solo se solicita una actualización cada 4 horas.
+              skip_gdelt = False
+              if filename == "gdelt.json" and path.exists():
+                  try:
+                      previous = json.loads(path.read_text(encoding="utf-8"))
+                      previous_updated = datetime.fromisoformat(previous.get("updated", "").replace("Z", "+00:00"))
+                      if previous_updated.tzinfo is None:
+                          previous_updated = previous_updated.replace(tzinfo=timezone.utc)
+                      age_seconds = (datetime.now(timezone.utc) - previous_updated).total_seconds()
+                      if 0 <= age_seconds < 4 * 3600:
+                          skip_gdelt = True
+                          print(f"GDELT: consulta omitida; última descarga correcta hace {int(age_seconds // 60)} min (intervalo mínimo 4 h)")
+                  except Exception:
+                      pass
+              for attempt in range(0 if skip_gdelt else (1 if filename == "gdelt.json" else 5)):
                   try:
                       if filename == "gdelt.json":
                           from datetime import datetime, timedelta, timezone
@@ -59,7 +73,7 @@ jobs:
                           import re, unicodedata
                           gdelt_query = '(cybersecurity OR "cyber security" OR "information security" OR "cyber attack" OR ransomware OR "data breach" OR phishing OR malware OR vulnerability OR "zero-day" OR "security advisory" OR "security alert" OR "data leak" OR "software vulnerability" OR "cloud security" OR "IT outage" OR "technology breach")'
                           gdelt_state = {"requests": 0, "last_request": 0.0}
-                          max_gdelt_requests = 7
+                          max_gdelt_requests = 3
                           def fetch_gdelt_window(start, end, depth=0):
                               params = {
                                   "query": gdelt_query, "mode": "ArtList", "format": "json",
@@ -117,7 +131,7 @@ jobs:
                           gdelt_end = datetime.now(timezone.utc).replace(microsecond=0)
                           gdelt_start = gdelt_end - timedelta(days=30)
                           articles = fetch_gdelt_window(gdelt_start, gdelt_end)
-                          payload = {"articles": articles, "query": gdelt_query, "updated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+                          payload = {"articles": articles, "query": gdelt_query, "updated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "checkedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
                           print(f"GDELT: {len(articles)} artículos recuperados en {gdelt_state['requests']} consultas (máximo {max_gdelt_requests})")
                       else:
                           req = urllib.request.Request(url, headers={
@@ -127,6 +141,18 @@ jobs:
                           with urllib.request.urlopen(req, timeout=60) as response:
                               raw = response.read().decode("utf-8")
                           payload = json.loads(raw)
+                          if filename == "kev.json":
+                              if not isinstance(payload.get("vulnerabilities"), list) or not payload.get("catalogVersion") or not payload.get("dateReleased"):
+                                  raise ValueError("CISA KEV devolvió un catálogo incompleto o sin versión/fecha")
+                              previous_version = ""
+                              if path.exists():
+                                  try:
+                                      previous_version = json.loads(path.read_text(encoding="utf-8")).get("catalogVersion", "")
+                                  except Exception:
+                                      pass
+                              payload["checkedAt"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+                              payload["updateStatus"] = "actualizado" if previous_version != payload.get("catalogVersion") else "sin_cambios"
+                              print(f"CISA KEV: consulta correcta; versión {payload['catalogVersion']}; {len(payload['vulnerabilities'])} registros; {payload['updateStatus']}")
                       if filename == "gdelt.json":
                           old_translations = {}
                           if path.exists():
@@ -186,6 +212,7 @@ jobs:
                           payload["articles"] = unique
                           print(f"GDELT: {translated_count} titulares traducidos; {len(unique)} noticias únicas por URL")
                           payload["updated"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+                          payload["checkedAt"] = payload["updated"]
                           if not isinstance(payload.get("articles"), list):
                               raise ValueError("GDELT no devolvió una lista de artículos")
                       path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
