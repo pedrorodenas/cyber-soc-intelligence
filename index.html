@@ -100,7 +100,7 @@ function renderAnalyzedCount(){
  $('news-count').textContent=incidentRecords().length.toLocaleString('es-ES');
 }
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-function setSource(name,ok,detail=''){state.sourceStatus[name]={ok,detail};renderSources()}
+function setSource(name,ok,detail='',warning=false){state.sourceStatus[name]={ok,detail,warning};renderSources()}
 const referenceSources=[
  ['brechas.es · todas las brechas de seguridad','https://brechas.es/brechas/'],
  ['INCIBE-CERT · avisos de seguridad (RSS oficial)','https://www.incibe.es/incibe-cert/alerta-temprana/avisos/feed'],
@@ -109,7 +109,7 @@ const referenceSources=[
  ['CERT-EU · avisos e inteligencia de amenazas','https://cert.europa.eu/publications']
 ];
 function renderSources(){
- const live=Object.entries(state.sourceStatus).map(([n,s])=>`<div class="source-row"><span>${esc(n)}</span><span class="source-state ${s.ok?'ok':'err'}">${s.ok?'● DISPONIBLE':'● ERROR'} ${esc(s.detail)}</span></div>`).join('');
+ const live=Object.entries(state.sourceStatus).map(([n,s])=>`<div class="source-row"><span>${esc(n)}</span><span class="source-state ${s.warning?'err':s.ok?'ok':'err'}">${s.warning?'● DESACTUALIZADO':s.ok?'● DISPONIBLE':'● ERROR'} ${esc(s.detail)}</span></div>`).join('');
  const refs=referenceSources.map(([n,u])=>`<div class="source-row"><a href="${u}" target="_blank" rel="noopener noreferrer" style="color:#8eddec;text-decoration:none">${esc(n)} ↗</a><span class="source-state">CONSULTA WEB</span></div>`).join('');
  $('sources').innerHTML=live+refs;
 }
@@ -398,10 +398,14 @@ async function loadNews(){
  const cutoff=new Date(periodStart());if($('period').value==='today')cutoff.setDate(cutoff.getDate()-1);
  const now=new Date();state.news=state.newsTicker.filter(a=>{const d=new Date(a.date);return d>=cutoff&&d<=now});
  const note=$('period').value==='today'?' · incluye hoy y ayer para el gráfico':'';
- setSource('GDELT · noticias globales',true,state.news.length+' noticias únicas'+note+' · snapshot '+(j.updated||'sin fecha de actualización'));
+ const lastSuccess=j.updated||'sin fecha';
+ const ageHours=j.updated?Math.max(0,(Date.now()-new Date(j.updated).getTime())/3600000):Infinity;
+ const stale=ageHours>8;
+ const ageLabel=Number.isFinite(ageHours)?(ageHours<1?Math.round(ageHours*60)+' min':ageHours.toFixed(1)+' h'):'desconocida';
+ setSource('GDELT · noticias globales',true,state.news.length+' noticias únicas'+note+' · última descarga correcta: '+lastSuccess+' ('+ageLabel+' atrás)',stale);
  renderNews();renderCharts();
 }
-async function loadKev(){const r=await fetch('./data/kev.json?ts='+Date.now(),{cache:'no-store'});if(!r.ok)throw Error('Datos CISA KEV: HTTP '+r.status);const j=await r.json();if(j._error)throw Error('GitHub Actions: '+j._error);state.kev=j.vulnerabilities||[];const items=state.kev.filter(v=>inSelectedPeriod(v.dateAdded));$('kev-count').textContent=items.length.toLocaleString('es-ES');setSource('CISA · catálogo KEV',true,items.length+' añadidas en el periodo · catálogo actualizado '+(j.dateReleased||'por CISA'))}
+async function loadKev(){const r=await fetch('./data/kev.json?ts='+Date.now(),{cache:'no-store'});if(!r.ok)throw Error('Datos CISA KEV: HTTP '+r.status);const j=await r.json();if(j._error)throw Error('GitHub Actions: '+j._error);if(!Array.isArray(j.vulnerabilities)||!j.catalogVersion||!j.dateReleased)throw Error('Snapshot CISA KEV incompleto');state.kev=j.vulnerabilities;const items=state.kev.filter(v=>inSelectedPeriod(v.dateAdded));$('kev-count').textContent=items.length.toLocaleString('es-ES');const checked=j.checkedAt||'sin registro de consulta';const changed=j.updateStatus==='actualizado'?' · versión nueva detectada':j.updateStatus==='sin_cambios'?' · sin cambios en el catálogo':'';setSource('CISA · catálogo KEV',true,j.vulnerabilities.length+' registros · última consulta: '+checked+' · última publicación CISA: '+j.dateReleased+changed)}
 async function loadCves(){const url='https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json';const r=await fetch(url);if(!r.ok)throw Error('HTTP '+r.status);const j=await r.json();state.kev=j.vulnerabilities||[];$('kev-count').textContent=Number(j.count||state.kev.length).toLocaleString('es-ES');setSource('CISA · catálogo KEV',true,'actualizado '+(j.dateReleased||'por CISA'))}
 async function loadCves(){
  const response=await fetch('./data/nvd.json?ts='+Date.now(),{cache:'no-store'});
