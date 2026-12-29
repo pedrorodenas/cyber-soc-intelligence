@@ -116,10 +116,11 @@ jobs:
                                       print(f"GDELT: HTTP {error.code}; reintento {request_attempt + 2}/4 en {wait}s")
                                       time.sleep(wait)
                                   except (ValueError, json.JSONDecodeError) as error:
-                                      if request_attempt == 2:
+                                      if request_attempt == 3:
                                           raise
-                                      print(f"GDELT: respuesta no válida; reintento {request_attempt + 2}/3 en 60s: {error}")
-                                      time.sleep(60)
+                                      wait = 300 * (request_attempt + 1)
+                                      print(f"GDELT: respuesta no válida; reintento {request_attempt + 2}/4 en {wait}s: {error}")
+                                      time.sleep(wait)
                               raise RuntimeError("GDELT no respondió tras 3 intentos")
                           gdelt_end = datetime.now(timezone.utc).replace(microsecond=0)
                           gdelt_start = gdelt_end - timedelta(days=30)
