@@ -237,6 +237,151 @@ jobs:
                   else:
                       path.write_text(json.dumps({"_error": "Fuente temporalmente no disponible; no hay copia previa."}), encoding="utf-8")
 
+          # Agregador RSS independiente de GDELT. Cada feed se consulta por separado
+          # para que el fallo de un proveedor no impida actualizar los demás.
+          import xml.etree.ElementTree as ET
+          from email.utils import parsedate_to_datetime
+          from datetime import datetime, timezone, timedelta
+          from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
+          rss_path = pathlib.Path("data/cyber_rss.json")
+          rss_sources = [
+              {"name": "BleepingComputer", "url": "https://www.bleepingcomputer.com/feed/"},
+              {"name": "The Hacker News", "url": "https://feeds.feedburner.com/TheHackersNews"},
+              {"name": "SANS Internet Storm Center", "url": "https://isc.sans.edu/rssfeed_full.xml"},
+              {"name": "Dark Reading", "url": "https://www.darkreading.com/rss.xml"},
+              {"name": "Unit 42", "url": "https://unit42.paloaltonetworks.com/feed/"}
+          ]
+          old_rss = {}
+          if rss_path.exists():
+              try:
+                  old_payload = json.loads(rss_path.read_text(encoding="utf-8"))
+                  old_rss = {item.get("link"): item for item in old_payload.get("items", []) if item.get("link")}
+              except Exception:
+                  old_rss = {}
+          def rss_local_name(tag):
+              return tag.rsplit("}", 1)[-1].lower()
+          def rss_text(node, names):
+              for child in list(node):
+                  if rss_local_name(child.tag) in names:
+                      if child.text and child.text.strip():
+                          return child.text.strip()
+                      href = child.attrib.get("href")
+                      if href:
+                          return href.strip()
+              return ""
+          def rss_date(value):
+              if not value:
+                  return None
+              try:
+                  parsed = parsedate_to_datetime(value)
+              except Exception:
+                  try:
+                      parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+                  except Exception:
+                      return None
+              if parsed.tzinfo is None:
+                  parsed = parsed.replace(tzinfo=timezone.utc)
+              return parsed.astimezone(timezone.utc)
+          def rss_canonical(url):
+              try:
+                  parts = urlsplit(url.strip())
+                  query = [(key, value) for key, value in parse_qsl(parts.query, keep_blank_values=True) if not key.lower().startswith("utm_")]
+                  return urlunsplit((parts.scheme.lower(), parts.netloc.lower(), parts.path.rstrip("/"), urlencode(query), ""))
+              except Exception:
+                  return url.strip()
+          rss_merged = dict(old_rss)
+          rss_status = []
+          rss_cutoff = datetime.now(timezone.utc) - timedelta(days=180)
+          for source in rss_sources:
+              fetched = False
+              count = 0
+              last_error = ""
+              for attempt in range(3):
+                  try:
+                      request = urllib.request.Request(source["url"], headers={
+                          "User-Agent": "Mozilla/5.0 (compatible; CyberSOCIntelligence/1.0; +https://github.com/pedrorodenas/cyber-soc-intelligence)",
+                          "Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml"
+                      })
+                      with urllib.request.urlopen(request, timeout=45) as response:
+                          raw_feed = response.read()
+                      root = ET.fromstring(raw_feed)
+                      parsed_items = []
+                      for node in root.iter():
+                          kind = rss_local_name(node.tag)
+                          if kind not in ("item", "entry"):
+                              continue
+                          title = rss_text(node, {"title"})
+                          link = rss_text(node, {"link", "guid", "id"})
+                          if link and not link.startswith("http"):
+                              link = ""
+                          description = rss_text(node, {"description", "summary", "content", "encoded"})
+                          raw_date = rss_text(node, {"pubdate", "published", "updated", "date", "issued"})
+                          published = rss_date(raw_date)
+                          if not title or not link or not published:
+                              continue
+                          if published > datetime.now(timezone.utc) + timedelta(days=1):
+                              continue
+                          item = {
+                              "title": title,
+                              "title_en": title,
+                              "title_es": "",
+                              "translation_status": "english_fallback",
+                              "language": "english",
+                              "description": description,
+                              "url": link,
+                              "date": published.isoformat(),
+                              "domain": urlsplit(link).netloc.lower().removeprefix("www."),
+                              "source": source["name"]
+                          }
+                          parsed_items.append(item)
+                      if not parsed_items:
+                          raise ValueError("Feed válido pero sin entradas con título, enlace y fecha")
+                      for item in parsed_items:
+                          key = rss_canonical(item["url"])
+                          previous = rss_merged.get(key)
+                          if previous and previous.get("date", "") > item["date"]:
+                              continue
+                          rss_merged[key] = item
+                      count = len(parsed_items)
+                      fetched = True
+                      print(f"RSS {source['name']}: OK ({count} entradas)")
+                      break
+                  except Exception as exc:
+                      last_error = str(exc)
+                      print(f"RSS {source['name']}: intento {attempt + 1}/3: {last_error}")
+                      if attempt < 2:
+                          time.sleep(10 * (attempt + 1))
+              rss_status.append({
+                  "name": source["name"], "url": source["url"], "ok": fetched,
+                  "count": count, "error": last_error if not fetched else ""
+              })
+          rss_items = []
+          seen_rss = set()
+          for item in rss_merged.values():
+              published = rss_date(item.get("date", ""))
+              if not published or published < rss_cutoff:
+                  continue
+              key = rss_canonical(item.get("url", ""))
+              if not key or key in seen_rss:
+                  continue
+              seen_rss.add(key)
+              rss_items.append(item)
+          rss_items.sort(key=lambda item: item.get("date", ""), reverse=True)
+          rss_items = rss_items[:600]
+          if any(source["ok"] for source in rss_status):
+              rss_payload = {
+                  "items": rss_items,
+                  "feeds": rss_status,
+                  "updated": datetime.now(timezone.utc).isoformat(),
+                  "source": "RSS de medios especializados en ciberseguridad"
+              }
+              rss_path.write_text(json.dumps(rss_payload, ensure_ascii=False), encoding="utf-8")
+              print(f"cyber_rss.json: OK ({len(rss_items)} noticias acumuladas; {sum(1 for source in rss_status if source['ok'])}/5 feeds disponibles)")
+          elif rss_path.exists() and rss_path.stat().st_size:
+              print("cyber_rss.json: ningún feed respondió; se conserva la última copia válida")
+          else:
+              rss_path.write_text(json.dumps({"_error": "Ningún feed RSS está disponible.", "items": [], "feeds": rss_status}), encoding="utf-8")
+
           # NVD: se descarga una única copia de los últimos 30 días desde GitHub Actions.
           # El navegador consume el snapshot local y no llama directamente a services.nvd.nist.gov.
           from datetime import datetime, timedelta, timezone
@@ -647,7 +792,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/kev.json data/gdelt.json data/brechas.json data/incibe.json data/cert_eu.json data/nvd.json
+          git add data/kev.json data/gdelt.json data/cyber_rss.json data/brechas.json data/incibe.json data/cert_eu.json data/nvd.json
           if ! git diff --cached --quiet; then
             git commit -m "Update OSINT feed snapshots [skip ci]"
             # Otro proceso puede haber actualizado main mientras se descargaban
