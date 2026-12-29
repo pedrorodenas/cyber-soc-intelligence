@@ -255,8 +255,8 @@ function renderBreaches(){
  renderTopics();
 }
 function renderCertEu(){
- const feed=$('certeu-feed'),items=state.certEu.filter(a=>inSelectedPeriod(a.date));
- $('certeu-tag').textContent=items.length+' AVISOS';
+ const feed=$('certeu-feed'),selection=itemsWithTodayFallback(state.certEu,a=>a.date),items=selection.items;
+ $('certeu-tag').textContent=items.length+' AVISOS'+(selection.fallback?' · '+selection.fallback:'');
  feed.innerHTML=items.map(a=>{
   const title=a.title_es||a.title||'Aviso de seguridad';
   const summary=a.description_es||a.description||'Resumen no disponible.';
