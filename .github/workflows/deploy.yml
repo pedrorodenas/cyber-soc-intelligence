@@ -61,9 +61,9 @@ jobs:
                       if previous_updated.tzinfo is None:
                           previous_updated = previous_updated.replace(tzinfo=timezone.utc)
                       age_seconds = (datetime.now(timezone.utc) - previous_updated).total_seconds()
-                      if 0 <= age_seconds < 4 * 3600:
+                      if 0 <= age_seconds < 12 * 3600:
                           skip_gdelt = True
-                          print(f"GDELT: consulta omitida; última descarga correcta hace {int(age_seconds // 60)} min (intervalo mínimo 4 h)")
+                          print(f"GDELT: consulta omitida; última descarga correcta hace {int(age_seconds // 60)} min (intervalo mínimo 12 h)")
                   except Exception:
                       pass
               for attempt in range(0 if skip_gdelt else (1 if filename == "gdelt.json" else 5)):
@@ -74,16 +74,16 @@ jobs:
                           import re, unicodedata
                           gdelt_query = '(cybersecurity OR "cyber security" OR "information security" OR "cyber attack" OR ransomware OR "data breach" OR phishing OR malware OR vulnerability OR "zero-day" OR "security advisory" OR "security alert" OR "data leak" OR "software vulnerability" OR "cloud security" OR "IT outage" OR "technology breach")'
                           gdelt_state = {"requests": 0, "last_request": 0.0}
-                          max_gdelt_requests = 3
+                          max_gdelt_requests = 4
                           def fetch_gdelt_window(start, end):
                               params = {
                                   "query": gdelt_query, "mode": "ArtList", "format": "json",
-                                  "maxrecords": 250, "sort": "DateDesc",
+                                  "maxrecords": 100, "sort": "DateDesc",
                                   "startdatetime": start.strftime("%Y%m%d%H%M%S"),
                                   "enddatetime": end.strftime("%Y%m%d%H%M%S")
                               }
                               request_url = "https://api.gdeltproject.org/api/v2/doc/doc?" + urlencode(params)
-                              for request_attempt in range(3):
+                              for request_attempt in range(4):
                                   if gdelt_state["requests"] >= max_gdelt_requests:
                                       raise RuntimeError("GDELT alcanzó el límite de consultas de esta ejecución")
                                   elapsed = time.monotonic() - gdelt_state["last_request"]
@@ -106,14 +106,14 @@ jobs:
                                           raise ValueError("GDELT devolvió un campo articles no válido")
                                       return articles
                                   except urllib.error.HTTPError as error:
-                                      if error.code not in (429, 500, 502, 503, 504) or request_attempt == 2:
+                                      if error.code not in (429, 500, 502, 503, 504) or request_attempt == 3:
                                           raise
                                       retry = error.headers.get("Retry-After")
                                       try:
-                                          wait = max(60, min(300, int(retry))) if retry else (120 if error.code == 429 else 60 * (request_attempt + 1))
+                                          wait = max(300, min(1800, int(retry))) if retry else (300 * (request_attempt + 1))
                                       except (TypeError, ValueError):
-                                          wait = 120 if error.code == 429 else 60 * (request_attempt + 1)
-                                      print(f"GDELT: HTTP {error.code}; reintento {request_attempt + 2}/3 en {wait}s")
+                                          wait = 300 * (request_attempt + 1)
+                                      print(f"GDELT: HTTP {error.code}; reintento {request_attempt + 2}/4 en {wait}s")
                                       time.sleep(wait)
                                   except (ValueError, json.JSONDecodeError) as error:
                                       if request_attempt == 2:
