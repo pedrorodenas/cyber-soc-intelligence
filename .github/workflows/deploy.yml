@@ -75,7 +75,7 @@ jobs:
                           gdelt_query = '(cybersecurity OR "cyber security" OR "information security" OR "cyber attack" OR ransomware OR "data breach" OR phishing OR malware OR vulnerability OR "zero-day" OR "security advisory" OR "security alert" OR "data leak" OR "software vulnerability" OR "cloud security" OR "IT outage" OR "technology breach")'
                           gdelt_state = {"requests": 0, "last_request": 0.0}
                           max_gdelt_requests = 3
-                          def fetch_gdelt_window(start, end, depth=0):
+                          def fetch_gdelt_window(start, end):
                               params = {
                                   "query": gdelt_query, "mode": "ArtList", "format": "json",
                                   "maxrecords": 250, "sort": "DateDesc",
@@ -83,13 +83,12 @@ jobs:
                                   "enddatetime": end.strftime("%Y%m%d%H%M%S")
                               }
                               request_url = "https://api.gdeltproject.org/api/v2/doc/doc?" + urlencode(params)
-                              result = None
-                              for request_attempt in range(2):
+                              for request_attempt in range(3):
                                   if gdelt_state["requests"] >= max_gdelt_requests:
                                       raise RuntimeError("GDELT alcanzó el límite de consultas de esta ejecución")
                                   elapsed = time.monotonic() - gdelt_state["last_request"]
-                                  if gdelt_state["requests"] and elapsed < 12:
-                                      time.sleep(12 - elapsed)
+                                  if gdelt_state["requests"] and elapsed < 30:
+                                      time.sleep(30 - elapsed)
                                   request = urllib.request.Request(request_url, headers={
                                       "User-Agent": "Mozilla/5.0 (compatible; CyberSOCIntelligence/1.0; +https://github.com/pedrorodenas/cyber-soc-intelligence)",
                                       "Accept": "application/json"
@@ -102,33 +101,26 @@ jobs:
                                       if not response_text.lstrip().startswith("{"):
                                           raise ValueError("GDELT devolvió una respuesta no JSON")
                                       result = json.loads(response_text)
-                                      break
+                                      articles = result.get("articles", [])
+                                      if not isinstance(articles, list):
+                                          raise ValueError("GDELT devolvió un campo articles no válido")
+                                      return articles
                                   except urllib.error.HTTPError as error:
-                                      if error.code not in (429, 500, 502, 503, 504) or request_attempt == 1:
+                                      if error.code not in (429, 500, 502, 503, 504) or request_attempt == 2:
                                           raise
                                       retry = error.headers.get("Retry-After")
                                       try:
-                                          wait = int(retry) if retry else (120 if error.code == 429 else 45)
+                                          wait = max(60, min(300, int(retry))) if retry else (120 if error.code == 429 else 60 * (request_attempt + 1))
                                       except (TypeError, ValueError):
-                                          wait = 120 if error.code == 429 else 45
-                                      print(f"GDELT: HTTP {error.code}; espera {wait}s antes del último reintento")
+                                          wait = 120 if error.code == 429 else 60 * (request_attempt + 1)
+                                      print(f"GDELT: HTTP {error.code}; reintento {request_attempt + 2}/3 en {wait}s")
                                       time.sleep(wait)
-                                  except ValueError:
-                                      if request_attempt == 1:
+                                  except (ValueError, json.JSONDecodeError) as error:
+                                      if request_attempt == 2:
                                           raise
-                                      print("GDELT: respuesta no JSON; espera 120s antes del último reintento")
-                                      time.sleep(120)
-                              if result is None:
-                                  raise RuntimeError("GDELT no devolvió resultados válidos")
-                              articles = result.get("articles", [])
-                              duration = (end - start).total_seconds()
-                              if len(articles) >= 250 and depth < 2 and duration > 2 * 86400:
-                                  midpoint = start + (end - start) / 2
-                                  print(f"GDELT: intervalo saturado; se divide ({start.isoformat()} - {end.isoformat()})")
-                                  left = fetch_gdelt_window(start, midpoint, depth + 1)
-                                  right = fetch_gdelt_window(midpoint + timedelta(seconds=1), end, depth + 1)
-                                  return left + right
-                              return articles
+                                      print(f"GDELT: respuesta no válida; reintento {request_attempt + 2}/3 en 60s: {error}")
+                                      time.sleep(60)
+                              raise RuntimeError("GDELT no respondió tras 3 intentos")
                           gdelt_end = datetime.now(timezone.utc).replace(microsecond=0)
                           gdelt_start = gdelt_end - timedelta(days=30)
                           articles = fetch_gdelt_window(gdelt_start, gdelt_end)
