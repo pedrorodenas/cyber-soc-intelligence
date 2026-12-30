@@ -212,7 +212,7 @@ function filteredGlobalNews(){
 function renderNews(){
  // El listado global combina RSS especializados y fuentes institucionales, con deduplicación y filtros comunes.
  const feed=$('news-feed');
- const arr=deduplicateNews(filteredGdeltNews().map(n=>({...n,url:n.url||n.link}))).sort((x,y)=>(dateValue(y.date)?.getTime()||0)-(dateValue(x.date)?.getTime()||0));
+ const arr=deduplicateGlobalNews(filteredGdeltNews().map(n=>({...n,url:n.url||n.link}))).sort((x,y)=>(dateValue(y.date)?.getTime()||0)-(dateValue(x.date)?.getTime()||0));
  $('news-tag').textContent=arr.length+' RESULTADOS'+($('news-tag').dataset.fallback? ' · '+$('news-tag').dataset.fallback.replace(/-/g,' ').toUpperCase():'');
  feed.innerHTML=arr.map(n=>{
   const title=n.title_es||n.title_en||n.title||'Noticia de ciberseguridad';
@@ -408,7 +408,7 @@ async function loadCyberRss(){
  if(!r.ok)throw Error('Datos RSS: HTTP '+r.status);
  const j=await r.json();if(j._error)throw Error('GitHub Actions: '+j._error);
  const parseDate=value=>{const d=new Date(value);return Number.isNaN(d.getTime())?null:d};
- state.rssNews=deduplicateNews((j.items||[]).map(item=>{
+ state.rssNews=deduplicateGlobalNews((j.items||[]).map(item=>{
   const d=parseDate(item.date);
   return{title:item.title||'',title_en:item.title_en||item.title||'',title_es:item.title_es||'',translation_status:item.translation_status||'english_fallback',language:item.language||'english',url:item.url||item.link||'',domain:item.domain||'',source:item.source||'RSS',date:d?d.toISOString():null,dateLabel:d?d.toLocaleString('es-ES',{dateStyle:'short',timeStyle:'short'}):item.date};
  }).filter(item=>item.title&&item.url&&item.date));
