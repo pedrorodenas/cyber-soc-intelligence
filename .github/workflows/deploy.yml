@@ -47,168 +47,31 @@ jobs:
               return translated.strip()
           feeds = {
             "kev.json": "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json",
-            "gdelt.json": "https://api.gdeltproject.org/api/v2/doc/doc?query=%28cybersecurity%20OR%20%22cyber%20security%22%20OR%20%22information%20security%22%20OR%20%22cyber%20attack%22%20OR%20ransomware%20OR%20%22data%20breach%22%20OR%20phishing%20OR%20malware%20OR%20vulnerability%20OR%20%22zero-day%22%20OR%20%22security%20advisory%22%20OR%20%22security%20alert%22%20OR%20%22data%20leak%22%20OR%20%22software%20vulnerability%22%20OR%20%22cloud%20security%22%20OR%20%22IT%20outage%22%20OR%20%22technology%20breach%22%29&mode=ArtList&format=json&maxrecords=250&sort=DateDesc&timespan=30d"
           }
           for filename, url in feeds.items():
               path = pathlib.Path("data") / filename
               success = False
-              # GDELT limita las consultas: solo se solicita una actualización cada 4 horas.
-              skip_gdelt = False
-              if filename == "gdelt.json" and path.exists():
+              for attempt in range(5):
                   try:
-                      previous = json.loads(path.read_text(encoding="utf-8"))
-                      previous_updated = datetime.fromisoformat(previous.get("updated", "").replace("Z", "+00:00"))
-                      if previous_updated.tzinfo is None:
-                          previous_updated = previous_updated.replace(tzinfo=timezone.utc)
-                      age_seconds = (datetime.now(timezone.utc) - previous_updated).total_seconds()
-                      if 0 <= age_seconds < 12 * 3600:
-                          skip_gdelt = True
-                          print(f"GDELT: consulta omitida; última descarga correcta hace {int(age_seconds // 60)} min (intervalo mínimo 12 h)")
-                  except Exception:
-                      pass
-              for attempt in range(0 if skip_gdelt else (1 if filename == "gdelt.json" else 5)):
-                  try:
-                      if filename == "gdelt.json":
-                          from datetime import datetime, timedelta, timezone
-                          from urllib.parse import urlencode
-                          import re, unicodedata
-                          gdelt_query = '(cybersecurity OR "cyber security" OR "information security" OR "cyber attack" OR ransomware OR "data breach" OR phishing OR malware OR vulnerability OR "zero-day" OR "security advisory" OR "security alert" OR "data leak" OR "software vulnerability" OR "cloud security" OR "IT outage" OR "technology breach")'
-                          gdelt_state = {"requests": 0, "last_request": 0.0}
-                          max_gdelt_requests = 4
-                          def fetch_gdelt_window(start, end):
-                              params = {
-                                  "query": gdelt_query, "mode": "ArtList", "format": "json",
-                                  "maxrecords": 100, "sort": "DateDesc",
-                                  "startdatetime": start.strftime("%Y%m%d%H%M%S"),
-                                  "enddatetime": end.strftime("%Y%m%d%H%M%S")
-                              }
-                              request_url = "https://api.gdeltproject.org/api/v2/doc/doc?" + urlencode(params)
-                              for request_attempt in range(4):
-                                  if gdelt_state["requests"] >= max_gdelt_requests:
-                                      raise RuntimeError("GDELT alcanzó el límite de consultas de esta ejecución")
-                                  elapsed = time.monotonic() - gdelt_state["last_request"]
-                                  if gdelt_state["requests"] and elapsed < 30:
-                                      time.sleep(30 - elapsed)
-                                  request = urllib.request.Request(request_url, headers={
-                                      "User-Agent": "Mozilla/5.0 (compatible; CyberSOCIntelligence/1.0; +https://github.com/pedrorodenas/cyber-soc-intelligence)",
-                                      "Accept": "application/json"
-                                  })
-                                  gdelt_state["requests"] += 1
-                                  gdelt_state["last_request"] = time.monotonic()
-                                  try:
-                                      with urllib.request.urlopen(request, timeout=60) as response:
-                                          response_text = response.read().decode("utf-8")
-                                      if not response_text.lstrip().startswith("{"):
-                                          raise ValueError("GDELT devolvió una respuesta no JSON")
-                                      result = json.loads(response_text)
-                                      articles = result.get("articles", [])
-                                      if not isinstance(articles, list):
-                                          raise ValueError("GDELT devolvió un campo articles no válido")
-                                      return articles
-                                  except urllib.error.HTTPError as error:
-                                      if error.code not in (429, 500, 502, 503, 504) or request_attempt == 3:
-                                          raise
-                                      retry = error.headers.get("Retry-After")
-                                      try:
-                                          wait = max(300, min(1800, int(retry))) if retry else (300 * (request_attempt + 1))
-                                      except (TypeError, ValueError):
-                                          wait = 300 * (request_attempt + 1)
-                                      print(f"GDELT: HTTP {error.code}; reintento {request_attempt + 2}/4 en {wait}s")
-                                      time.sleep(wait)
-                                  except (ValueError, json.JSONDecodeError) as error:
-                                      if request_attempt == 3:
-                                          raise
-                                      wait = 300 * (request_attempt + 1)
-                                      print(f"GDELT: respuesta no válida; reintento {request_attempt + 2}/4 en {wait}s: {error}")
-                                      time.sleep(wait)
-                              raise RuntimeError("GDELT no respondió tras 3 intentos")
-                          gdelt_end = datetime.now(timezone.utc).replace(microsecond=0)
-                          gdelt_start = gdelt_end - timedelta(days=30)
-                          articles = fetch_gdelt_window(gdelt_start, gdelt_end)
-                          payload = {"articles": articles, "query": gdelt_query, "updated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "checkedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
-                          print(f"GDELT: {len(articles)} artículos recuperados en {gdelt_state['requests']} consultas (máximo {max_gdelt_requests})")
-                      else:
-                          req = urllib.request.Request(url, headers={
-                              "User-Agent": "Mozilla/5.0 (compatible; CyberSOCIntelligence/1.0; +https://github.com/pedrorodenas/cyber-soc-intelligence)",
-                              "Accept": "application/json"
-                          })
-                          with urllib.request.urlopen(req, timeout=60) as response:
-                              raw = response.read().decode("utf-8")
-                          payload = json.loads(raw)
-                          if filename == "kev.json":
-                              if not isinstance(payload.get("vulnerabilities"), list) or not payload.get("catalogVersion") or not payload.get("dateReleased"):
-                                  raise ValueError("CISA KEV devolvió un catálogo incompleto o sin versión/fecha")
-                              previous_version = ""
-                              if path.exists():
-                                  try:
-                                      previous_version = json.loads(path.read_text(encoding="utf-8")).get("catalogVersion", "")
-                                  except Exception:
-                                      pass
-                              payload["checkedAt"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-                              payload["updateStatus"] = "actualizado" if previous_version != payload.get("catalogVersion") else "sin_cambios"
-                              print(f"CISA KEV: consulta correcta; versión {payload['catalogVersion']}; {len(payload['vulnerabilities'])} registros; {payload['updateStatus']}")
-                      if filename == "gdelt.json":
-                          old_translations = {}
+                      req = urllib.request.Request(url, headers={
+                          "User-Agent": "Mozilla/5.0 (compatible; CyberSOCIntelligence/1.0; +https://github.com/pedrorodenas/cyber-soc-intelligence)",
+                          "Accept": "application/json"
+                      })
+                      with urllib.request.urlopen(req, timeout=60) as response:
+                          raw = response.read().decode("utf-8")
+                      payload = json.loads(raw)
+                      if filename == "kev.json":
+                          if not isinstance(payload.get("vulnerabilities"), list) or not payload.get("catalogVersion") or not payload.get("dateReleased"):
+                              raise ValueError("CISA KEV devolvió un catálogo incompleto o sin versión/fecha")
+                          previous_version = ""
                           if path.exists():
                               try:
-                                  old_payload = json.loads(path.read_text(encoding="utf-8"))
-                                  for old_article in old_payload.get("articles", []):
-                                      if old_article.get("url"):
-                                          old_translations[old_article.get("url")] = (old_article.get("title_es", ""), old_article.get("title_en", ""))
+                                  previous_version = json.loads(path.read_text(encoding="utf-8")).get("catalogVersion", "")
                               except Exception:
-                                  old_translations = {}
-                          lang_codes = {"English":"en","Italian":"it","German":"de","French":"fr","Spanish":"es","Portuguese":"pt","Dutch":"nl","Japanese":"ja","Chinese":"zh-CN","Korean":"ko","Russian":"ru","Polish":"pl","Swedish":"sv","Norwegian":"no","Danish":"da","Finnish":"fi","Indonesian":"id","Ukrainian":"uk","Vietnamese":"vi","Serbian":"sr","Greek":"el","Romanian":"ro","Hebrew":"he","Bengali":"bn","Hindi":"hi","Nepali":"ne","Turkish":"tr","Marathi":"mr","Malay":"ms"}
-                          translated_count = 0
-                          for article in payload.get("articles", []):
-                              original = article.get("title", "").strip()
-                              source_lang = lang_codes.get(article.get("language", "English"), "en")
-                              cached = old_translations.get(article.get("url"))
-                              if cached and (cached[0] or cached[1]):
-                                  article["title_es"], article["title_en"] = cached
-                                  article["translation_status"] = "traducido" if cached[0] else "english_fallback"
-                                  continue
-                              if source_lang == "es":
-                                  article["title_es"], article["title_en"], article["translation_status"] = original, "", "original_es"
-                                  continue
-                              if source_lang == "en":
-                                  article["title_es"], article["title_en"], article["translation_status"] = "", original, "english_fallback"
-                                  continue
-                              try:
-                                  article["title_es"] = translate_es(original, source_lang)
-                                  article["title_en"] = ""
-                                  article["translation_status"] = "traducido"
-                                  translated_count += 1
-                                  time.sleep(0.25)
-                              except Exception as translation_error:
-                                  try:
-                                      article["title_es"] = ""
-                                      article["title_en"] = translate_es(original, source_lang, "en")
-                                      article["translation_status"] = "english_fallback"
-                                      time.sleep(0.25)
-                                  except Exception:
-                                      article["title_es"], article["title_en"], article["translation_status"] = "", "", "pendiente"
-                                  print("GDELT: traducción ES no disponible para " + str(article.get("url", "")) + ": " + str(translation_error))
-                          def canonical_url(value):
-                              try:
-                                  parsed = urlsplit(value)
-                                  host = (parsed.hostname or "").lower()
-                                  if host.startswith("www."): host = host[4:]
-                                  return host + parsed.path.rstrip("/").lower()
-                              except Exception:
-                                  return str(value or "").lower().split("?")[0].split("#")[0].rstrip("/")
-                          unique, seen_urls = [], set()
-                          for article in sorted(payload.get("articles", []), key=lambda x: x.get("seendate", ""), reverse=True):
-                              url_key = canonical_url(article.get("url", ""))
-                              if not url_key or url_key in seen_urls:
-                                  continue
-                              seen_urls.add(url_key)
-                              unique.append(article)
-                          payload["articles"] = unique
-                          print(f"GDELT: {translated_count} titulares traducidos; {len(unique)} noticias únicas por URL")
-                          payload["updated"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-                          payload["checkedAt"] = payload["updated"]
-                          if not isinstance(payload.get("articles"), list):
-                              raise ValueError("GDELT no devolvió una lista de artículos")
+                                  pass
+                          payload["checkedAt"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+                          payload["updateStatus"] = "actualizado" if previous_version != payload.get("catalogVersion") else "sin_cambios"
+                          print(f"CISA KEV: consulta correcta; versión {payload['catalogVersion']}; {len(payload['vulnerabilities'])} registros; {payload['updateStatus']}")
                       path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
                       print(f"{filename}: OK")
                       success = True
@@ -237,7 +100,7 @@ jobs:
                   else:
                       path.write_text(json.dumps({"_error": "Fuente temporalmente no disponible; no hay copia previa."}), encoding="utf-8")
 
-          # Agregador RSS independiente de GDELT. Cada feed se consulta por separado
+          # Agregador RSS especializado. Cada feed se consulta por separado
           # para que el fallo de un proveedor no impida actualizar los demás.
           import xml.etree.ElementTree as ET
           from email.utils import parsedate_to_datetime
@@ -792,7 +655,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/kev.json data/gdelt.json data/cyber_rss.json data/brechas.json data/incibe.json data/cert_eu.json data/nvd.json
+          git add data/kev.json data/cyber_rss.json data/brechas.json data/incibe.json data/cert_eu.json data/nvd.json
           if ! git diff --cached --quiet; then
             git commit -m "Update OSINT feed snapshots [skip ci]"
             # Otro proceso puede haber actualizado main mientras se descargaban
