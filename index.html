@@ -127,7 +127,7 @@ function buildTickerItems(){
  state.incibe.forEach(a=>{const level=incibeSeverity(a);const key=classify((a.title||'')+' '+(a.description||''));add(events,'incibe:'+(a.link||a.title),a.date,a.title,level.label,catName(key),key,a.link)});
  state.certEu.forEach(a=>{const key=classify((a.title_es||a.title||'')+' '+(a.description_es||a.description||''));add(events,'certeu:'+(a.link||a.id||a.title),a.date,a.title_es||a.title,a.severity,catName(key),key,a.link)});
  (state.cvesTicker||state.cves).forEach(v=>add(vulnerabilities,'nvd:'+v.id,v.published,v.id+' · '+(v.description||'Descripción no facilitada por NVD'),v.severity==='CRITICAL'?'CRÍTICA':v.severity==='HIGH'?'ALTA':'','Vulnerabilidades','vulnerability','https://nvd.nist.gov/vuln/detail/'+encodeURIComponent(v.id)));
- const uniqueSorted=items=>{const unique=new Map();items.forEach(item=>{const current=unique.get(item.id);if(!current||item.date>current.date)unique.set(item.id,item)});return [...unique.values()].sort((a,b)=>b.date-a.date).slice(0,20)};
+ const uniqueSorted=items=>{const unique=new Map();items.forEach(item=>{const current=unique.get(item.id);if(!current||item.date>current.date)unique.set(item.id,item)});return [...unique.values()].sort((a,b)=>b.date-a.date).slice(0,40)};
  return {events:uniqueSorted(events),vulnerabilities:uniqueSorted(vulnerabilities)};
 }
 function tickerChip(item){
@@ -158,8 +158,8 @@ function renderTicker(){
   }
   host.appendChild(row);
  };
- renderLine('Últimas 20 noticias, avisos, alertas y brechas',groups.events,'No hay noticias, avisos, alertas o brechas críticas/altas disponibles.');
- renderLine('Últimas 20 vulnerabilidades',groups.vulnerabilities,'No hay vulnerabilidades críticas/altas disponibles.');
+ renderLine('Últimas 40 noticias, avisos, alertas y brechas',groups.events,'No hay noticias, avisos, alertas o brechas críticas/altas disponibles.');
+ renderLine('Últimas 40 vulnerabilidades',groups.vulnerabilities,'No hay vulnerabilidades críticas/altas disponibles.');
 }
 function classify(t){t=(t||'').toLowerCase();if(/ransomware|ransom|extortion|locker|secuestro de datos|extorsión digital/.test(t))return'ransomware';if(/breach|leak|expos|stolen data|data theft|compromis|brecha|filtración|fuga de datos|datos robados/.test(t))return'breach';if(/phishing|smishing|vishing|scam|fraud|credential|estafa|fraude|credenciales/.test(t))return'phishing';if(/malware|trojan|botnet|spyware|wiper|troyano|software malicioso/.test(t))return'malware';if(/\b(cve-\d{4}-\d+|cvss|vulnerabilit|vulnerabilidad|zero.?day|día cero|fallo de seguridad|security flaw|exploit|parche disponible)\b/.test(t))return'vulnerability';if(/cloud security|cloud service|cloud platform|misconfigur|exposed database|storage bucket|kubernetes|container security|seguridad en la nube|servicio en la nube/.test(t))return'cloud';if(/ciberataque|ataque informático|ataque cibernético/.test(t))return'attack';return'attack'}
 function catName(c){return({ransomware:'Ransomware',breach:'Brechas',phishing:'Phishing / fraude',malware:'Malware',vulnerability:'Vulnerabilidades',cloud:'Seguridad cloud',attack:'Ciberataques'})[c]||c}
