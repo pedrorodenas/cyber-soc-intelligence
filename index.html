@@ -187,6 +187,21 @@ function globalTopicsInPeriod(value){
  const start=new Date();start.setHours(0,0,0,0);start.setDate(start.getDate()-1);
  const d=dateValue(value);return !!d&&d>=start&&d<=new Date();
 }
+function canonicalNewsUrl(value){
+ if(!value)return '';
+ try{
+  const url=new URL(String(value).trim());
+  url.hash='';
+  url.hostname=url.hostname.toLowerCase().replace(/^www\./,'');
+  const tracking=/^(utm_[^=]+|fbclid|gclid|dclid|mc_cid|mc_eid|ref_src|ref_url)$/i;
+  for(const key of [...url.searchParams.keys()])if(tracking.test(key))url.searchParams.delete(key);
+  url.searchParams.sort();
+  const path=url.pathname.replace(/\/{2,}/g,'/').replace(/\/$/,'');
+  return url.protocol.toLowerCase()+'//'+url.host.toLowerCase()+path+(url.search?'?'+url.searchParams.toString():'');
+ }catch(error){
+  return String(value).trim().replace(/#.*$/,'').replace(/\/$/,'').toLowerCase();
+ }
+}
 function deduplicateGlobalNews(items){
  const seenUrls=new Set(),seenTitles=new Set(),unique=[];
  // Prioridad a las fuentes especializadas y registros de organismos.
