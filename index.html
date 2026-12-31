@@ -44,7 +44,7 @@ button,select{font:inherit}.shell{max-width:1600px;margin:auto;padding:22px}.top
 </section>
 <section class="grid">
  <div class="card panel incidents-panel"><div class="panel-head"><div><h2>Incidencias Ciberseguridad España</h2><div class="sub">Registros diarios de brechas.es, INCIBE-CERT y CERT-EU · mismas fuentes que el indicador</div></div><span class="tag">INCIDENCIAS</span></div><div class="chart-wrap"><canvas id="trendChart"></canvas></div></div>
- <div class="card panel"><div class="panel-head"><div><h2>Noticias y alertas (Global)</h2><div class="sub">RSS especializados + brechas.es + INCIBE-CERT + CERT-EU · filtrado por periodo y categoría</div></div><span class="tag" id="global-topics-tag">OSINT</span></div><div class="chart-wrap"><canvas id="categoryChartCopy"></canvas></div></div>
+ <div class="card panel"><div class="panel-head"><div><h2>Noticias y alertas (Global)</h2><div class="sub">RSS especializados · filtrado por periodo y categoría</div></div><span class="tag" id="global-topics-tag">OSINT</span></div><div class="chart-wrap"><canvas id="categoryChartCopy"></canvas></div></div>
  <div class="card panel"><div class="panel-head"><div><h2>Criticidad de vulnerabilidades</h2><div class="sub">Distribución por CVSS · NVD</div></div><span class="tag">CVSS</span></div><div class="chart-wrap"><canvas id="severityChart"></canvas></div></div>
  <div class="card panel"><div class="panel-head"><div><h2>CVE publicadas</h2><div class="sub">CVE publicadas por día · mismo periodo y registros que el gráfico de criticidad · NVD</div></div><span class="tag">PERIODO</span></div><div class="chart-wrap"><canvas id="cve15Chart"></canvas></div></div>
 </section>
@@ -216,12 +216,7 @@ function deduplicateGlobalNews(items){
  return unique.sort((a,b)=>(dateValue(b.date)?.getTime()||0)-(dateValue(a.date)?.getTime()||0));
 }
 function filteredGlobalNews(){
- const records=[
-  ...state.breaches.filter(x=>inSelectedPeriod(x.date)).map(x=>({title:x.title||x.company||'Brecha de seguridad',description:globalPlainText(x.description),url:x.link,date:x.date,source:'brechas.es'})),
-  ...state.incibe.filter(x=>inSelectedPeriod(x.date)).map(x=>({title:x.title||'Aviso INCIBE-CERT',description:globalPlainText(x.description),url:x.link,date:x.date,source:'INCIBE-CERT'})),
-  ...state.certEu.filter(x=>inSelectedPeriod(x.date)).map(x=>({title:x.title_es||x.title||'Alerta CERT-EU',description:globalPlainText(x.description_es||x.description),url:x.link,date:x.date,source:'CERT-EU'})),
-  ...state.rssNews.filter(x=>inSelectedPeriod(x.date)).map(x=>({title:x.title_es||x.title_en||x.title,description:globalPlainText(x.description),url:x.url,date:x.date,source:x.source||'RSS',domain:x.domain}))
- ];
+ const records=state.rssNews.filter(x=>inSelectedPeriod(x.date)).map(x=>({title:x.title_es||x.title_en||x.title,description:globalPlainText(x.description),url:x.url,date:x.date,source:x.source||'RSS',domain:x.domain}));
  const filter=$('category').value;
  return deduplicateGlobalNews(records).filter(item=>filter==='all'||globalNewsCategory(item)===filter);
 }
