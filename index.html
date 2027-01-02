@@ -225,7 +225,9 @@ function renderNews(){
  const feed=$('news-feed');
  const arr=deduplicateGlobalNews(filteredGdeltNews().map(n=>({...n,url:n.url||n.link}))).sort((x,y)=>(dateValue(y.date)?.getTime()||0)-(dateValue(x.date)?.getTime()||0));
  $('news-tag').textContent=arr.length+' RESULTADOS'+($('news-tag').dataset.fallback? ' · '+$('news-tag').dataset.fallback.replace(/-/g,' ').toUpperCase():'');
-  $('global-news-count').textContent=arr.length.toLocaleString('es-ES');
+  const periodFilter=$('category').value;
+ const strictPeriodNews=deduplicateGlobalNews(state.rssNews.filter(n=>inSelectedPeriod(n.date)&&(periodFilter==='all'||classify(n.title_es||n.title_en||n.title||'')===periodFilter)).map(n=>({...n,url:n.url||n.link})));
+ $('global-news-count').textContent=strictPeriodNews.length.toLocaleString('es-ES');
  feed.innerHTML=arr.map(n=>{
   const title=n.title_es||n.title_en||n.title||'Noticia de ciberseguridad';
   const rawUrl=String(n.url||n.link||'');
